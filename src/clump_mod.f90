@@ -670,9 +670,9 @@ contains
            'cannot fit any clump entirely inside the medium.'
         call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
      end if
-     if (r_min_clump + 2.0_wp*cl_radius_max > sphere_R) then
+     if (r_min_clump > 0.0_wp .and. r_min_clump + 2.0_wp*cl_radius_max >= sphere_R) then
         if (mpar%p_rank == 0) write(*,'(a,3es12.4)') &
-           'ERROR: par%clump_fully_inside=.true. but rmin + 2*cl_radius_max > rmax; '// &
+           'ERROR: par%clump_fully_inside=.true. but rmin + 2*cl_radius_max >= rmax; '// &
            'no clump fits inside the shell. rmin, cl_radius_max, rmax = ', &
            r_min_clump, cl_radius_max, sphere_R
         call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
@@ -704,6 +704,14 @@ contains
      cos_cone_opening = -1.0_wp
   end if
 
+  ! At the most favorable position (on the axis with r=R-rc), the
+  ! distance to the cone side is (R-rc)*sin(opening). Outside this limit
+  ! a constant-radius clump has no allowed center of nonzero volume.
+  if (par%clump_fully_inside.and..not.profiles_active.and.cos_cone_opening>0.0_wp) then
+     if (base_radius_in >= (sphere_R-base_radius_in)*sin(par%cone_opening*deg2rad)) &
+        error stop 'Clump radius leaves no space inside the cone'
+  endif
+
   do while (icl < N_clumps)
      n_attempts = n_attempts + 1_int64
      stall      = stall + 1_int64
@@ -731,8 +739,9 @@ contains
         zc = r_trial * cos_theta
         if (par%clump_fully_inside) then
            if (r_trial + rcl_trial > sphere_R)    cycle
-           if (r_trial - rcl_trial < r_min_clump) cycle
-           if (cos_cone_opening > 0.0_wp .and. r_trial > rcl_trial) then
+           if (r_min_clump > 0.0_wp .and. r_trial - rcl_trial < r_min_clump) cycle
+           if (cos_cone_opening > 0.0_wp) then
+              if (r_trial <= rcl_trial) cycle
               cos_theta_min = abs(cos_theta) * sqrt(1.0_wp - (rcl_trial/r_trial)**2) &
                             - sin_theta * (rcl_trial / r_trial)
               if (cos_theta_min < cos_cone_opening) cycle
@@ -741,7 +750,8 @@ contains
      else
         if (par%clump_fully_inside) then
            r_max_center = sphere_R    - base_radius_in
-           r_min_center = r_min_clump + base_radius_in
+           r_min_center = 0.0_wp
+           if (r_min_clump > 0.0_wp) r_min_center = r_min_clump + base_radius_in
         else
            r_max_center = sphere_R
            r_min_center = r_min_clump
@@ -749,30 +759,26 @@ contains
         r_max_center2 = r_max_center * r_max_center
         r_min_center2 = r_min_center * r_min_center
         if (cos_cone_opening > 0.0_wp) then
-           do
-              r_trial   = (r_min_center**3 + (r_max_center**3 - r_min_center**3) * rand_number())**(1.0_wp/3.0_wp)
-              cos_theta = cos_cone_opening + (1.0_wp - cos_cone_opening) * rand_number()
-              if (rand_number() < 0.5_wp) cos_theta = -cos_theta
-              sin_theta = sqrt(max(0.0_wp, 1.0_wp - cos_theta*cos_theta))
-              if (par%clump_fully_inside .and. r_trial > base_radius_in) then
-                 cos_theta_min = abs(cos_theta) * sqrt(1.0_wp - (base_radius_in/r_trial)**2) &
-                               - sin_theta * (base_radius_in / r_trial)
-                 if (cos_theta_min < cos_cone_opening) cycle
-              end if
-              exit
-           end do
+           r_trial   = (r_min_center**3 + (r_max_center**3 - r_min_center**3) * rand_number())**(1.0_wp/3.0_wp)
+           cos_theta = cos_cone_opening + (1.0_wp - cos_cone_opening) * rand_number()
+           if (rand_number() < 0.5_wp) cos_theta = -cos_theta
+           sin_theta = sqrt(max(0.0_wp, 1.0_wp - cos_theta*cos_theta))
+           if (par%clump_fully_inside) then
+              if (r_trial <= base_radius_in) cycle
+              cos_theta_min = abs(cos_theta) * sqrt(1.0_wp - (base_radius_in/r_trial)**2) &
+                            - sin_theta * (base_radius_in / r_trial)
+              if (cos_theta_min < cos_cone_opening) cycle
+           end if
            phi_az = twopi * rand_number()
            xc = r_trial * sin_theta * cos(phi_az)
            yc = r_trial * sin_theta * sin(phi_az)
            zc = r_trial * cos_theta
         else
-           do
-              xc = (2.0_wp * rand_number() - 1.0_wp) * r_max_center
-              yc = (2.0_wp * rand_number() - 1.0_wp) * r_max_center
-              zc = (2.0_wp * rand_number() - 1.0_wp) * r_max_center
-              d2 = xc*xc + yc*yc + zc*zc
-              if (d2 <= r_max_center2 .and. d2 >= r_min_center2) exit
-           end do
+           xc = (2.0_wp * rand_number() - 1.0_wp) * r_max_center
+           yc = (2.0_wp * rand_number() - 1.0_wp) * r_max_center
+           zc = (2.0_wp * rand_number() - 1.0_wp) * r_max_center
+           d2 = xc*xc + yc*yc + zc*zc
+           if (d2 > r_max_center2 .or. d2 < r_min_center2) cycle
         end if
      end if
 
@@ -1307,10 +1313,7 @@ contains
   end if
 
   call io_open_new(iofh, trim(fname), status)
-  if (status /= 0) then
-     write(*,*) 'WARNING: write_clumps_info: cannot open ', trim(fname)
-     return
-  end if
+  if (status /= 0) error stop 'Cannot create output file '//trim(fname)
 
   allocate(tmp(ncl))
   tmp = cl_x(1:ncl)

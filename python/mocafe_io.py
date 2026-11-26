@@ -412,7 +412,9 @@ class MoCafeFile:
 
         Returns a dict with ``wavelength`` / ``dwavelength`` [um], the
         ``intrinsic`` (unattenuated) SED [erg/s per bin], the ``emergent``
-        SED (nlam, nobs), and ``tdust`` / ``ldust`` cell maps if present.
+        SED (nobs, nlam), and ``tdust`` / ``ldust`` cell maps if present.
+        Cartesian maps have shape (nz, ny, nx); AMR maps have shape (nleaf,)
+        and ``leafxyz`` has shape (3, nleaf). Arrays retain file ordering.
         ``None`` when the file carries no dust SED.
         """
         lam = self._data('Wavelength')
@@ -433,8 +435,9 @@ class MoCafeFile:
     def dust_maps(self) -> Optional[Dict[str, np.ndarray]]:
         """Cell temperature / power maps from ``_dustsed`` or ``_bwdust``.
 
-        ``tdust`` [K] plus ``ldust`` or ``labs`` [erg/s]; on AMR the maps are
-        1-D arrays indexed by leaf and ``leafxyz`` holds the leaf centers.
+        ``tdust`` [K] plus ``ldust`` or ``labs`` [erg/s]. Cartesian maps have
+        shape (nz, ny, nx); AMR maps are 1-D arrays indexed by leaf and
+        ``leafxyz`` holds the centers with shape (3, nleaf).
         """
         t = self._data('Tdust')
         if t is None:
@@ -449,8 +452,8 @@ class MoCafeFile:
     def allsky(self) -> Optional[Dict[str, Any]]:
         """HEALPix all-sky map from an ``_allsky`` file.
 
-        ``sky`` is (npix, nlam) surface brightness (RING scheme), with
-        ``wavelength`` [um], ``pixdir`` (npix, 3) pixel-center vectors, and
+        ``sky`` is (nlam, npix) surface brightness (RING scheme), with
+        ``wavelength`` [um], ``pixdir`` (3, npix) pixel-center vectors, and
         the HEALPix ``nside``.
         """
         sky = self._data('AllSky')
@@ -468,8 +471,9 @@ class MoCafeFile:
     def jlambda(self) -> Optional[Dict[str, np.ndarray]]:
         """Mean-intensity tally from a ``_jlam`` file.
 
-        ``J`` is J(lambda, ...) — (nlam, nx, ny, nz) on Cartesian or
-        (nlam, nleaf) on AMR — with ``jbol`` and ``wavelength`` [um].
+        ``J`` has shape (nz, ny, nx, nlam) on Cartesian or (nleaf, nlam)
+        on AMR, with ``jbol`` and ``wavelength`` [um]. ``leafxyz`` has shape
+        (3, nleaf). Arrays retain file ordering.
         """
         J = self._data('J_lambda')
         if J is None:

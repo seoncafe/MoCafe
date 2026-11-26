@@ -1,4 +1,5 @@
 module photon_mod
+  use reflection_mod, only: mirror_point
 contains
   subroutine gen_photon(grid,photon)
 
@@ -122,7 +123,10 @@ contains
   case ('gaussian')
      photon%x = grid%xrange*rand_number()+grid%xmin
      photon%y = grid%yrange*rand_number()+grid%ymin
-     photon%z = par%source_zscale/sqrt(2.0_wp)*rand_gauss()
+     do
+        photon%z = par%source_zscale/sqrt(2.0_wp)*rand_gauss()
+        if (abs(photon%z)<=grid%zmax) exit
+     enddo
      photon%wgt = 1.0_wp
   case ('exponential', 'sech', 'exp_spiral')
      !--- radially exponential disk when source_rscale is set, else plane-uniform;
@@ -131,13 +135,13 @@ contains
      radial_disk = .false.
      if (is_finite(par%source_rscale)) radial_disk = par%source_rscale > 0.0_wp
      if (radial_disk) then
-        if (trim(par%source_geometry) == 'exp_spiral' .and. par%spiral_m > 0) then
+        if (trim(par%source_geometry) == 'exp_spiral' .and. par%spiral_m > 0 .and. par%spiral_amp /= 0) then
            tanp = tan(par%spiral_pitch*pi/180.0_wp)
            do
               rp  = par%source_rscale*rand_r1exp(par%rmax/par%source_rscale)
               phi = twopi*rand_number()
               if (rp <= 0.0_wp) cycle
-              if ((1.0_wp+par%spiral_amp)*rand_number() <= &
+              if ((1.0_wp+abs(par%spiral_amp))*rand_number() <= &
                   1.0_wp + par%spiral_amp*sin(par%spiral_m*(log(rp)/tanp - phi))) exit
            enddo
         else
@@ -162,7 +166,7 @@ contains
      else
         call external_illumination_cyl(photon,grid)
      endif
-  case ('external_sph')
+  case ('external_sph', 'external_sph_radial')
      photon%is_external = .true.
      if (use_qmc) then
         call external_illumination_sph1_qmc(photon,grid,uq(6),uq(7),uq(4),uq(5))
@@ -180,6 +184,7 @@ contains
      photon%x = par%xs_point
      photon%y = par%ys_point
      photon%z = par%zs_point
+     call mirror_point(photon%x,photon%y,photon%z)
      photon%wgt = 1.0_wp
   endselect
 
@@ -188,9 +193,9 @@ contains
   photon%icell = floor((photon%x-grid%xmin)/grid%dx)+1
   photon%jcell = floor((photon%y-grid%ymin)/grid%dy)+1
   photon%kcell = floor((photon%z-grid%zmin)/grid%dz)+1
-  if (photon%icell == grid%nx+1 .and. photon%kx < 0.0_wp) photon%icell = grid%nx
-  if (photon%jcell == grid%ny+1 .and. photon%ky < 0.0_wp) photon%jcell = grid%ny
-  if (photon%kcell == grid%nz+1 .and. photon%kz < 0.0_wp) photon%kcell = grid%nz
+  if (photon%x == grid%xmax) photon%icell = grid%nx
+  if (photon%y == grid%ymax) photon%jcell = grid%ny
+  if (photon%z == grid%zmax) photon%kcell = grid%nz
 
   !=== set up photon's propagation and direction vetor.
   !--- isotropic emission (skipped for external photons, whose direction the

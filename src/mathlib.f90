@@ -262,8 +262,7 @@ contains
 
   n = size(x)
   if (n < 2 .or. n > size(y)) then
-     write(*,*) 'Error: size(y) >= size(x) >= 2 in function calc_Integral.'
-     stop
+     error stop 'calc_Integral requires size(y) >= size(x) >= 2'
   endif
 
   calc_Integral = 0.0_wp
@@ -351,8 +350,7 @@ contains
 
   n = size(x)
   if (n < 2 .or. n /= size(y) .or. n /= size(CDF)) then
-     write(*,*) 'Error: size(x) = size(y) = size(CDF) >= 1 in function calc_CDF.'
-     stop
+     error stop 'calc_CDF requires size(x) = size(y) = size(CDF) >= 2'
   endif
 
   CDF(1) = 0.0_wp
@@ -386,8 +384,7 @@ contains
     dx    = f/df
     xroot = xroot - dx
     if ((x1-xroot)*(xroot-x2) < 0.0_wp) then
-       write(*,*) 'rtnewt - jumped out of brackets'
-       stop
+       error stop 'rtnewt jumped out of brackets'
     endif
     if (abs(dx) < xacc) return
   enddo

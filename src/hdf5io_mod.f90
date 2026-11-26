@@ -405,7 +405,7 @@ contains
     character(len=*),      intent(in)  :: fname
     integer,             intent(inout) :: status
     integer(hid_t) :: file_id, fcpl_id
-    integer :: ierr, ios, tmp_unit
+    integer :: ierr, close_status, ios, tmp_unit
 
     call hdf5_init(status)
     if (status /= 0) return
@@ -416,6 +416,7 @@ contains
 
     !-- Track link creation order on the root group so readers can iterate
     !   sections in the order they were written rather than alphabetically.
+    fcpl_id=-1
     call h5pcreate_f(H5P_FILE_CREATE_F, fcpl_id, ierr)
     if (ierr == 0) then
        call h5pset_link_creation_order_f(fcpl_id, &
@@ -427,7 +428,8 @@ contains
     else
        call h5fcreate_f(trim(fname), H5F_ACC_TRUNC_F, file_id, ierr)
     endif
-    call h5pclose_f(fcpl_id, ierr)
+    ! The close must never replace the file-creation status.
+    if (fcpl_id>=0) call h5pclose_f(fcpl_id, close_status)
     if (ierr /= 0) then
        status = HDF5_ERR_BACKEND
        return

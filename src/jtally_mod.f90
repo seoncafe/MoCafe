@@ -17,6 +17,7 @@ module jtally_mod
 !--- The tally array is private to each MPI rank and MPI_REDUCEd once at the
 !--- end of the run.  Stage 2 scope: Cartesian grid, SED mode only.
   use define
+  use reflection_mod, only: stored_cell,positive_cell,cell_images,input_shape,reflected_axis,stored_ijk
   implicit none
   public
 
@@ -48,6 +49,8 @@ contains
   real(kind=wp),     intent(inout) :: expo
   real(kind=wp) :: alpha, expo_out, dep
 
+  integer :: ic
+
   alpha = rhokap * photon0%s_ext
   if (alpha*seg > 0.0_wp) then
      expo_out = expo * exp(-alpha*seg)
@@ -56,8 +59,9 @@ contains
   else
      dep      = photon0%wgt*photon0%Lpacket*expo*seg
   endif
-  jt_sum(photon0%il,cid) = jt_sum(photon0%il,cid) + dep
-  jt_abs(cid) = jt_abs(cid) + dep*photon0%s_ext*(1.0_wp - photon0%albedo)
+  ic=stored_cell(cid)
+  jt_sum(photon0%il,ic) = jt_sum(photon0%il,ic) + dep
+  jt_abs(ic) = jt_abs(ic) + dep*photon0%s_ext*(1.0_wp - photon0%albedo)
   end subroutine jt_edge_cell
 
   !---------------------------------------------------------------
@@ -69,9 +73,11 @@ contains
   integer,           intent(in) :: cid            ! linear cell id
   real(kind=wp),     intent(in) :: seg            ! path length in the cell
   real(kind=wp) :: dep
+  integer :: ic
   dep = photon%wgt*photon%Lpacket*seg
-  jt_sum(photon%il,cid) = jt_sum(photon%il,cid) + dep
-  jt_abs(cid)           = jt_abs(cid)           + dep*photon%s_ext*(1.0_wp - photon%albedo)
+  ic=stored_cell(cid)
+  jt_sum(photon%il,ic) = jt_sum(photon%il,ic) + dep
+  jt_abs(ic)           = jt_abs(ic)           + dep*photon%s_ext*(1.0_wp - photon%albedo)
   end subroutine jt_step_cell
 
   !---------------------------------------------------------------
@@ -84,6 +90,7 @@ contains
   real(kind=wp) :: mem_gb
 
   jt_ncell = ncell_total(grid)
+  if(any(reflected_axis)) jt_ncell=product(input_shape)
   mem_gb = real(sed_nlam,wp)*jt_ncell*8.0_wp/1024.0_wp**3
   if (mpar%p_rank == 0) then
      write(*,'(a,i0,a,f8.3,a)') 'J_lambda tally: ', jt_ncell, ' cells, ', mem_gb, ' GB per MPI rank'
@@ -134,10 +141,10 @@ contains
   implicit none
   type(grid_type), intent(in) :: grid
   type(io_file_type) :: file
-  character(len=192) :: filename
+  character(len=:), allocatable :: filename
   real(kind=wp), allocatable :: jbol(:), jcube(:,:,:,:), jbolc(:,:,:), leafxyz(:,:)
   real(kind=wp) :: fac, eabs_A, eabs_B, rhk, cx, cy, cz
-  integer :: status, il, ic, i, j, k
+  integer :: status, il, ic, i, j, k, q(3)
   logical :: is_amr
 
   if (mpar%p_rank /= 0 .or. .not. associated(jt_sum)) return
@@ -146,7 +153,7 @@ contains
   !--- energy-conservation check (jt_sum carries Lpacket; A = tally, B = counter).
   eabs_A = 0.0_wp
   do ic = 1, jt_ncell
-     rhk = cell_rhokap(grid, ic)
+     rhk = cell_rhokap(grid, positive_cell(ic))
      if (rhk > 0.0_wp) eabs_A = eabs_A + rhk*jt_abs(ic)
   enddo
   eabs_B = jt_eabs
@@ -157,7 +164,7 @@ contains
 
   !--- convert Sum(Lpacket*wgt*dl) -> J_lambda [erg/s/cm^2/sr/um] per cell.
   do ic = 1, jt_ncell
-     fac = 1.0_wp/(fourpi*cell_volume(grid,ic)*par%distance2cm**2)
+     fac = 1.0_wp/(fourpi*cell_volume(grid,positive_cell(ic))*cell_images(ic)*par%distance2cm**2)
      do il = 1, sed_nlam
         jt_sum(il,ic) = jt_sum(il,ic)*(fac/sed_dwave(il))
      enddo
@@ -169,7 +176,9 @@ contains
 
   status = 0
   filename = trim(get_base_name(par%out_file))//'_jlam'//trim(io_file_extension(par%file_format))
+  status = 0
   call io_open_new(file, trim(filename), status)
+  if (status /= 0) error stop 'Cannot create output file '//trim(filename)
 
   if (is_amr) then
      !--- AMR: write the J_lambda(nlam,nleaf), J_bol, and leaf x,y,z.
@@ -189,10 +198,12 @@ contains
      deallocate(leafxyz)
   else
      !--- Cartesian: reshape to the (nlam,nx,ny,nz) cube for backward-compatible output.
-     allocate(jcube(sed_nlam,grid%nx,grid%ny,grid%nz), jbolc(grid%nx,grid%ny,grid%nz))
+     allocate(jcube(sed_nlam,input_shape(1),input_shape(2),input_shape(3)), jbolc(input_shape(1),input_shape(2),input_shape(3)))
+     jcube=0; jbolc=0
      do ic = 1, jt_ncell
-        call car_ijk(grid, ic, i, j, k)
-        jcube(:,i,j,k) = jt_sum(:,ic);  jbolc(i,j,k) = jbol(ic)
+        q=stored_ijk(ic)
+        jcube(:,q(1),q(2),q(3))=jt_sum(:,ic)
+        jbolc(q(1),q(2),q(3))=jbol(ic)
      enddo
      call io_append_image(file, jcube, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','J_lambda','J(lambda,x,y,z) mean intensity',status)

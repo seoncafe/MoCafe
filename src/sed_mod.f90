@@ -57,6 +57,7 @@ module sed_mod
 
   !--- external-field spectrum (SED mode with external illumination).
   logical :: sed_ext_on = .false.
+  logical, private :: external_intensity_is_absolute = .false.
   real(kind=wp), allocatable :: sed_ext_lum(:)   ! external spectrum fraction per bin (sum = 1)
 
   !--- unit-conversion constants for physical par%spectrum_type files.
@@ -76,11 +77,11 @@ contains
 
   if (par%nlambda < 2) then
      if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: par%nlambda must be >= 2 in SED mode.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   if (.not. (par%lambda_max > par%lambda_min .and. par%lambda_min > 0.0_wp)) then
      if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: require 0 < lambda_min < lambda_max in SED mode.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   !--- The transport cross sections come either from the named grain model
   !--- (par%dust_model, the default) or from an explicit table file.
@@ -152,7 +153,7 @@ contains
   !--- spectra for each source are set up in sources_mod, so the global single-source
   !--- spectrum is optional here: build a flat placeholder and skip the checks.
   ok = .false.
-  if (par%nsource > 1 .and. len_trim(par%source_spectrum) == 0 .and. par%tstar <= 0.0_wp) then
+  if (listed_sources() .and. len_trim(par%source_spectrum) == 0 .and. par%tstar <= 0.0_wp) then
      call flat_spectrum_over_grid(sed_src_spectrum, ok)
   else if (len_trim(par%source_spectrum) > 0) then
      if (mpar%p_rank == 0) then
@@ -179,12 +180,12 @@ contains
   else
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: SED mode requires a source spectrum: par%source_spectrum (file) or par%tstar (Planck, K).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   if (.not. ok) then
      if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: source spectrum has zero luminosity on the wavelength grid.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- luminosity fraction of each bin, an exact integral of the spectrum over
@@ -225,7 +226,10 @@ contains
 
   !--- external illumination: build the external-field spectrum and, when the
   !--- mean intensity J is known, the absolute luminosity pi*J*A_surface.
-  if (trim(par%source_geometry(1:8)) == 'external') call setup_sed_external()
+  if (trim(par%source_geometry(1:8)) == 'external') then
+     call setup_sed_external()
+     sed_lum = sed_ext_lum
+  endif
   end subroutine setup_sed
 
   !---------------------------------------------------------------
@@ -316,14 +320,14 @@ contains
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: external SED illumination requires a spectrum: par%ext_spectrum (file), '// &
            'par%ext_tstar (Planck, K), or the global par%source_spectrum / par%tstar.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
   endif
 
   if (.not. ok) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: external SED spectrum has zero intensity on the wavelength grid.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   ext_sum = sed_ext_spectrum%total
   !--- intensity fraction of each bin, an exact integral over the bin.
@@ -341,10 +345,7 @@ contains
         case ('external_sph', 'external_sph_radial')
            A_surf = fourpi*(par%rmax*par%distance2cm)**2
         case ('external_rec')
-           Lx = 2.0_wp*par%xmax*par%distance2cm
-           Ly = 2.0_wp*par%ymax*par%distance2cm
-           Lz = 2.0_wp*par%zmax*par%distance2cm
-           A_surf = 2.0_wp*(Lx*Ly + Ly*Lz + Lx*Lz)
+           A_surf = ext_surface_area('rec')
         case ('external_cyl')
            Lz = 2.0_wp*par%zmax*par%distance2cm
            A_surf = twopi*par%rmax*par%distance2cm*Lz + twopi*(par%rmax*par%distance2cm)**2
@@ -364,12 +365,13 @@ contains
               ') conflicts with the J-based value (', lum_J, '); using the J-based value.'
         endif
         par%luminosity = lum_J
+        external_intensity_is_absolute = .true.
      endif
   else if (is_compose) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: composing an internal source with an external SED field requires a known '// &
         'mean intensity J (set par%ext_intensity, or a physical par%spectrum_type + par%ext_spectrum file).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   if (mpar%p_rank == 0) then
@@ -404,7 +406,8 @@ contains
      Lx = 2.0_wp*par%xmax*par%distance2cm
      Ly = 2.0_wp*par%ymax*par%distance2cm
      Lz = 2.0_wp*par%zmax*par%distance2cm
-     A_surf = 2.0_wp*(Lx*Ly + Ly*Lz + Lx*Lz)
+     A_surf = 2.0_wp*Lx*Ly
+     if (.not.par%xy_periodic) A_surf = A_surf + 2.0_wp*(Ly*Lz + Lx*Lz)
   case ('cyl')
      Lz = 2.0_wp*par%zmax*par%distance2cm
      A_surf = twopi*par%rmax*par%distance2cm*Lz + twopi*(par%rmax*par%distance2cm)**2
@@ -412,6 +415,17 @@ contains
      A_surf = fourpi*(par%rmax*par%distance2cm)**2
   end select
   end function ext_surface_area
+
+  real(wp) function reported_source_luminosity() result(lum)
+    ! The intensity-normalized external image represents unit incident J.
+    ! For an absolute external SED, retain its actual incident pi*J*A.
+    lum = par%luminosity
+    if (par%output_normalization /= 'intensity' .or. external_intensity_is_absolute) return
+    select case (par%source_geometry)
+    case ('external_sph','external_sph_radial','external_cyl','external_rec')
+       lum = pi*ext_surface_area(par%source_geometry(10:12))
+    end select
+  end function reported_source_luminosity
 
   !---------------------------------------------------------------
   !--- draw a wavelength from the source spectrum [um].
@@ -564,7 +578,7 @@ contains
   enddo
   if (n < 2) then
      write(*,'(3a)') 'ERROR: extinction table ', trim(fname), ' has fewer than 2 data rows.'
-     stop
+     error stop
   endif
   allocate(lam(n), alb(n), cosg(n), cext(n))
   rewind(unit)
@@ -600,7 +614,7 @@ contains
   enddo
   if (n < 2) then
      write(*,'(3a)') 'ERROR: spectrum file ', trim(fname), ' has fewer than 2 data rows.'
-     stop
+     error stop
   endif
   allocate(lam(n), lum(n))
   rewind(unit)
@@ -656,7 +670,7 @@ contains
      if (lam(i) <= lam(i-1)) then
         write(*,'(2a)') 'ERROR: source spectrum not strictly ascending in lambda ', &
            'after unit conversion (spectrum_type='//trim(par%spectrum_type)//').'
-        stop
+        error stop
      endif
   enddo
   end subroutine convert_spectrum_units

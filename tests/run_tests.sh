@@ -2,6 +2,8 @@
 # Build and run the wavelength-sampling checks.
 #
 #   cd tests && ./run_tests.sh
+#   ./run_tests.sh --transport [--python PATH] [--mpirun PATH]
+# The transport checks use Python with Astropy, h5py, NumPy, and Matplotlib.
 #
 # These cover the two places a photon's wavelength is drawn, both of which used
 # to hand back the center of a wavelength bin:
@@ -24,10 +26,36 @@
 set -e
 cd "$(dirname "$0")"
 
+transport=false
+python=python3
+mpirun=mpirun
+while [ "$#" -gt 0 ]; do
+   case "$1" in
+      --transport) transport=true ;;
+      --python|--mpirun)
+         if [ "$#" -lt 2 ] || [ "${2#--}" != "$2" ]; then
+            printf '%s requires an executable path\n' "$1" >&2
+            exit 2
+         fi
+         case "$1" in
+            --python) python=$2 ;;
+            --mpirun) mpirun=$2 ;;
+         esac
+         shift ;;
+      *)
+         printf 'Usage: %s [--transport] [--python PATH] [--mpirun PATH]\n' "$0" >&2
+         exit 2 ;;
+   esac
+   shift
+done
+if "$transport"; then
+   test -x ../MoCafe.x
+fi
+
 FC=${FC:-mpiifort}
 if ! command -v $FC >/dev/null; then FC=mpif90; fi
 FLAGS="-O2 -cpp -DMPI"
-case "$FC" in
+case "${FC##*/}" in
    mpiifort|mpiifx|ifort|ifx) MODFLAG="-module ." ;;
    *)                         MODFLAG="-J . -I ." ;;
 esac
@@ -45,4 +73,7 @@ for t in test_spectrum_sampler test_power_law_bin; do
    ./$t.x
 done
 
-rm -f *.o *.mod
+/bin/rm -f define.o spectrum_sampler_mod.o define.mod spectrum_sampler_mod.mod
+if "$transport"; then
+   "$python" test_corrected_modes.py ../MoCafe.x --mpirun "$mpirun"
+fi

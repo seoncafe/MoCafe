@@ -20,6 +20,7 @@ module dustemis_mod
 !--- absorbed power (radiative equilibrium), which is exact by construction and
 !--- sidesteps the SEDust absolute-normalization convention.
   use define
+  use reflection_mod, only: stored_cell, stored_ijk, positive_cell, image_cell, cell_images, input_shape, reflected_axis
   use cellinfo_mod, only : ncell_total, cell_rhokap, cell_volume, cell_center, &
                            cell_random_position, cell_random_position_u, &
                            cell_center_photon, car_ijk
@@ -44,7 +45,7 @@ module dustemis_mod
   type(dust_emis_table_t)    :: emtab
   logical                    :: table_built = .false.
   real(kind=wp)              :: Jref_bol = 0.0_wp     ! bolometric integral of J_ref (SI) for U scaling
-  real(kind=wp), allocatable :: cell_Lemit(:)        ! emitted (=absorbed) L of each cell [erg/s]
+  real(kind=wp), allocatable :: cell_Lemit(:)        ! emitted (=absorbed) L summed over cell images [erg/s]
   !--- (nl_mc+1, ncell) lambda*j_lambda at the wavelength-bin EDGES, normalized
   !--- so the spectrum integrates to 1 over the grid.  Holding the edges rather
   !--- than the bin centers makes each cell's emission spectrum a power law
@@ -75,6 +76,7 @@ contains
   nl_sed = dust_nlam(dmodel)
   lam_sed = dust_lambda(dmodel)          ! allocatable assignment
   ncell_tot = ncell_total(grid)
+  if (any(reflected_axis)) ncell_tot = product(input_shape)
 
   if (mpar%p_rank == 0) then
      write(*,'(a)')      '--- Dust thermal emission (SEDust, Mode 1 Lucy, non-iterative) ---'
@@ -95,7 +97,7 @@ contains
   type(grid_type), intent(in) :: grid
   real(kind=wp), allocatable :: Jcgs(:), Jsi(:), Jsed(:), lamI_sed(:), lamI_edge(:), lamj(:), jem_sed(:), emis(:)
   real(kind=wp) :: vol, dist2, jnorm, Labs, esum, lam_mean, csum, cell_Teq_true, rhk
-  integer :: nl_mc, ic, il, ierr, ndone, nmine, est, emis_err
+  integer :: nl_mc, ic, ipc, il, ierr, ndone, nmine, est, emis_err
   integer(kind=int64) :: n_isolated
 
   nl_mc = sed_nlam
@@ -135,12 +137,14 @@ contains
      ndone = ndone + 1
      if (mpar%p_rank == 0 .and. nmine >= 500 .and. mod(ndone, nmine/5) == 0) &
         write(*,'(a,i0,a,i0,a)') '   dust emission: rank0 ', ndone, '/', nmine, ' cells'
-     rhk = cell_rhokap(grid, ic)
+     ipc = positive_cell(ic)
+     rhk = cell_rhokap(grid, ipc)
      if (rhk <= 0.0_wp) cycle
      if (all(jt_sum(:,ic) <= 0.0_wp)) cycle
-     vol = cell_volume(grid, ic)
+     vol = cell_volume(grid, ipc)*cell_images(ic)
 
-     !--- physical mean intensity in this cell (SI units for SEDust).
+     !--- The tally is the orbit total; divide by the orbit volume to recover
+     !--- the physical mean intensity in one image (SI units for SEDust).
      !--- jt_sum already carries Lpacket [erg/s], so no E_p factor.
      jnorm = 1.0_wp/(fourpi*vol*dist2)
      do il = 1, nl_mc
@@ -148,7 +152,8 @@ contains
      enddo
      Jsi(:) = Jcgs(:)*1.0e3_wp                              ! -> W/m^2/sr/m
 
-     !--- absorbed power in this cell [erg/s] (radiative equilibrium => emitted).
+     !--- Absorbed power summed over all images [erg/s], which is also their
+     !--- total emitted power in radiative equilibrium.
      !--- jt_abs already carries the cross sections at each photon's own
      !--- wavelength, so no bin-averaged cross section enters here.
      Labs = rhk * jt_abs(ic)
@@ -225,7 +230,7 @@ contains
   if (emis_err /= 0) then
      if (mpar%p_rank == 0) write(*,'(a,i0,a)') &
         'ERROR: SEDust dust_emission failed (status=', emis_err, ').'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   n_isolated = isolated_radiation_support_count - n_isolated
   call MPI_ALLREDUCE(MPI_IN_PLACE, n_isolated, 1, MPI_INTEGER8, MPI_SUM, MPI_COMM_WORLD, ierr)
@@ -233,7 +238,7 @@ contains
      if (mpar%p_rank == 0) write(*,'(a,i0,a/a)') &
         'ERROR: SEDust saw ', n_isolated, ' radiation field(s) at a single SEDust wavelength and absorbed nothing,', &
         '       so those cells would not reemit their absorbed power.  Widen the wavelength bins (par%nlambda).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- combine partial results of each cell across ranks.
@@ -294,7 +299,7 @@ contains
   type(grid_type), intent(in) :: grid
   real(kind=wp), allocatable :: Jsi(:), Jsed(:), Jref_sed(:), Jsum(:), Ugrid(:)
   real(kind=wp) :: jnorm, dist2, Ucell, Umin, Umax, dlnU
-  integer :: nl_mc, ic, il, ierr, ncnt, iu, st
+  integer :: nl_mc, ic, ipc, il, ierr, ncnt, iu, st
 
   nl_mc = sed_nlam
   dist2 = par%distance2cm**2
@@ -303,15 +308,16 @@ contains
   !--- pass 1: accumulate the mean physical field shape on the SEDust grid.
   Jsum(:) = 0.0_wp;  ncnt = 0
   do ic = mpar%p_rank+1, ncell_tot, mpar%nproc
-     if (cell_rhokap(grid,ic) <= 0.0_wp) cycle
+     ipc = positive_cell(ic)
+     if (cell_rhokap(grid,ipc) <= 0.0_wp) cycle
      if (all(jt_sum(:,ic) <= 0.0_wp)) cycle
-     jnorm = 1.0e3_wp/(fourpi*cell_volume(grid,ic)*dist2)   ! -> SI (incl. cgs->SI 1e3)
+     jnorm = 1.0e3_wp/(fourpi*cell_volume(grid,ipc)*cell_images(ic)*dist2)   ! -> SI (incl. cgs->SI 1e3)
      do il = 1, nl_mc
         Jsi(il) = jt_sum(il,ic)*jnorm/sed_dwave(il)
      enddo
      call mean_intensity_on_sed_grid(Jsi, Jsed)
-     Jsum(:) = Jsum(:) + Jsed(:)
-     ncnt = ncnt + 1
+     Jsum(:) = Jsum(:) + Jsed(:)*cell_images(ic)
+     ncnt = ncnt + cell_images(ic)
   enddo
   call MPI_ALLREDUCE(MPI_IN_PLACE, Jsum, nl_sed, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
   call MPI_ALLREDUCE(MPI_IN_PLACE, ncnt, 1,      MPI_INTEGER,          MPI_SUM, MPI_COMM_WORLD, ierr)
@@ -324,9 +330,10 @@ contains
   !--- pass 2: intensity scaling of each cell U = bolometric(J_cell)/bolometric(J_ref).
   Umin = hugest;  Umax = tinest
   do ic = mpar%p_rank+1, ncell_tot, mpar%nproc
-     if (cell_rhokap(grid,ic) <= 0.0_wp) cycle
+     ipc = positive_cell(ic)
+     if (cell_rhokap(grid,ipc) <= 0.0_wp) cycle
      if (all(jt_sum(:,ic) <= 0.0_wp)) cycle
-     jnorm = 1.0e3_wp/(fourpi*cell_volume(grid,ic)*dist2)
+     jnorm = 1.0e3_wp/(fourpi*cell_volume(grid,ipc)*cell_images(ic)*dist2)
      do il = 1, nl_mc
         Jsi(il) = jt_sum(il,ic)*jnorm/sed_dwave(il)
      enddo
@@ -354,7 +361,7 @@ contains
   if (st /= 0) then
      if (mpar%p_rank == 0) write(*,'(a,i0,a)') &
         'ERROR: SEDust dust_build_table failed (status=', st, ').'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   table_built = .true.
   if (mpar%p_rank == 0) then
@@ -393,7 +400,7 @@ contains
   ic = lo
 
   !--- uniform position within the cell (sets photon cell/leaf index).
-  call cell_random_position(grid, ic, photon)
+  call cell_random_position(grid, image_cell(ic), photon)
 
   !--- wavelength from the cell emission CDF (binary search).
   u = rand_number()
@@ -478,7 +485,7 @@ contains
   ic = lo
 
   !--- uniform position within the cell (sets photon cell/leaf index).
-  call cell_random_position_u(grid, ic, photon, ud(2), ud(3), ud(4))
+  call cell_random_position_u(grid, image_cell(ic), photon, ud(2), ud(3), ud(4))
 
   !--- wavelength from the cell emission CDF (binary search).
   u = ud(5)
@@ -533,13 +540,13 @@ contains
   implicit none
   type(grid_type), intent(in) :: grid
   type(io_file_type) :: file
-  character(len=192) :: filename
+  character(len=:), allocatable :: filename
   type(photon_type)  :: p
   real(kind=wp), allocatable :: sed_emergent(:,:), sed_intrinsic(:)
   real(kind=wp), allocatable :: dust_image(:,:,:)     ! (nxim,nyim,nl) surface brightness, observer 1
   real(kind=wp), allocatable :: Tcube(:,:,:), Lcube(:,:,:), Tleaf(:), Lleaf(:), leafxyz(:,:)
   real(kind=wp) :: tau, r2, atten, wcell, vdet(3), r, cx, cy, cz
-  integer :: nl_mc, ic, i, j, k, il, kobs, ierr, status, ix, iy
+  integer :: nl_mc, ic, ipc, q(3), i, j, k, il, kobs, ierr, status, ix, iy
   logical :: is_amr
 
   nl_mc = sed_nlam
@@ -559,9 +566,10 @@ contains
   !--- IR scattering is negligible).  Distribute cells across ranks; raytrace
   !--- at the reference wavelength and scale tau per bin by s_ext.  The image
   !--- (observer 1) is a physical surface brightness [erg/s/cm^2/sr per bin].
-  do ic = mpar%p_rank+1, ncell_tot, mpar%nproc
+  do ipc = mpar%p_rank+1, ncell_total(grid), mpar%nproc
+     ic = stored_cell(ipc)
      if (cell_Lemit(ic) <= 0.0_wp) cycle
-     call cell_center_photon(grid, ic, p)
+     call cell_center_photon(grid, ipc, p)
      do kobs = 1, par%nobs
         p%kx = observer(kobs)%x - p%x
         p%ky = observer(kobs)%y - p%y
@@ -570,7 +578,7 @@ contains
         r    = sqrt(r2)
         p%kx = p%kx/r;  p%ky = p%ky/r;  p%kz = p%kz/r
         call raytrace_to_edge(p, grid, tau)
-        wcell = cell_Lemit(ic)/(fourpi*r2*par%distance2cm**2)
+        wcell = cell_Lemit(ic)/(cell_images(ic)*fourpi*r2*par%distance2cm**2)
         do il = 1, nl_mc
            atten = exp(-sed_sext(il)*tau)
            sed_emergent(il,kobs) = sed_emergent(il,kobs) + wcell*cell_bin_fraction(il,ic)*atten
@@ -603,7 +611,9 @@ contains
 
   status = 0
   filename = trim(get_base_name(par%out_file))//'_dustsed'//trim(io_file_extension(par%file_format))
+  status = 0
   call io_open_new(file, trim(filename), status)
+  if (status /= 0) error stop 'Cannot create output file '//trim(filename)
   call io_append_image(file, sed_emergent, status, bitpix=-64)
   call io_put_keyword(file,'EXTNAME','SED_emergent','emergent dust SED L_lam-like (nlam,nobs)',status)
   call io_put_keyword(file,'SED_UNIT','luminosity/(4pi dist_cm^2)/bin','emergent SED unit',status)
@@ -632,10 +642,17 @@ contains
      call io_append_image(file, leafxyz, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','LeafXYZ','leaf center x,y,z (code units)',status)
   else
-     allocate(Tcube(grid%nx,grid%ny,grid%nz), Lcube(grid%nx,grid%ny,grid%nz))
+     q = [grid%nx,grid%ny,grid%nz]
+     if (any(reflected_axis)) q = input_shape
+     allocate(Tcube(q(1),q(2),q(3)), Lcube(q(1),q(2),q(3)))
      do ic = 1, ncell_tot
-        call car_ijk(grid, ic, i, j, k)
-        Tcube(i,j,k) = cell_Teq(ic);  Lcube(i,j,k) = cell_Lemit(ic)
+        if (any(reflected_axis)) then
+           q = stored_ijk(ic)
+           i=q(1); j=q(2); k=q(3)
+        else
+           call car_ijk(grid, ic, i, j, k)
+        endif
+        Tcube(i,j,k) = cell_Teq(ic);  Lcube(i,j,k) = cell_Lemit(ic)/cell_images(ic)
      enddo
      call io_append_image(file, Tcube, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Tdust','dust temperature of each cell [K]',status)

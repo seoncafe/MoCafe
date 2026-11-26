@@ -3,37 +3,37 @@ contains
 !+++++++++++++++++++++++++++++++++++++++++++
   subroutine read_input
   use define
+  use read_generic_amr_mod, only: amr_box_length
   use utility
+  use parameter_input_mod, only: parameter_group, check_character_keys
   use iofile_mod, only : io_file_extension
   use scan_mod,   only : scan_setup, scan_na, scan_ng, scan_alist, scan_glist, scan_g0, &
                          scan_nt, scan_tlist, scan_s, scan_taumax_ref
   use sed_mod,     only : setup_sed
+  use reflection_mod, only: reflected_axis,point_images
   use sources_mod, only : setup_sources
-  use compose_mod, only : compose_ext
   use qmc_mod,     only : qmc_setup
   use mpi
   implicit none
 
 ! local variables
-  character(len=128) :: model_infile, arg
-  character(len=256) :: exepath
+  character(len=:), allocatable :: model_infile, exepath
+  character(len=256) :: msg
   integer :: unit, ierr, status, islash
+  logical :: output_directory_exists, amr_input
 
-!--- Read in parameters from params.par using namelist command
+!--- Namelist groups of the input file named by command argument 1
   namelist /parameters/ par
 
-! read parameters
-  if (command_argument_count() >= 1) then
-     call get_command_argument(1, model_infile)
-  else
-     call get_command_argument(0, arg)
-     write(*,*) 'Usage: ',trim(arg),' input_file.'
-     stop
-  endif
+  if (command_argument_count() < 1) error stop 'Usage: '//command_argument(0)//' input_file'
+  model_infile = command_argument(1)
 
-  ! newunit specifier is instrodueced in Fortran 2008.
-  open(newunit=unit,file=trim(model_infile),status='old')
-  read(unit,parameters)
+  open(newunit=unit,file=model_infile,status='old',action='read',iostat=status,iomsg=msg)
+  if (status /= 0) error stop 'Cannot open input file '//model_infile//': '//trim(msg)
+  call parameter_group(unit, model_infile)
+  read(unit,parameters,iostat=status,iomsg=msg)
+  if (status /= 0) error stop 'Input file '//model_infile//', group &parameters: '//trim(msg)
+  call check_character_keys(model_infile)
   close(unit)
 
   !--- Resolve the SEDust data directory relative to the executable when the
@@ -44,9 +44,11 @@ contains
   !--- functions and the default extinction curves resolve inside it too -- so
   !--- there is nothing else to point at and no directory to change into.
   if (len_trim(par%sed_datadir) == 0) then
-     call get_command_argument(0, exepath)
-     islash = index(trim(exepath), '/', back=.true.)
+     exepath = command_argument(0)
+     islash = index(exepath, '/', back=.true.)
      if (islash > 0) then
+        if (islash-1+len('/SEDust/data') > len(par%sed_datadir)) error stop &
+           'Executable path too long for par%sed_datadir; set par%sed_datadir in the input file'
         par%sed_datadir = exepath(1:islash-1) // '/SEDust/data'
      else
         par%sed_datadir = 'SEDust/data'
@@ -59,7 +61,15 @@ contains
 
   par%nphotons   = par%no_photons
   par%nscatt_tot = 0.0_wp
-  if (par%nx == 1 .or. par%ny == 1 .or. par%nz == 1) par%xyz_symmetry = .false.
+
+
+  ! SED and external-source normalization need the physical box before grid creation.
+  amr_input=par%use_amr_grid.or.par%grid_type=='amr'
+  if (amr_input.and.par%amr_type/='ramses'.and.len_trim(par%amr_file)>0) then
+     par%xmax=0.5_wp*amr_box_length(trim(par%amr_file))
+     par%ymax=par%xmax
+     par%zmax=par%xmax
+  endif
 
   !--- 2024.05.08/2023.10.14
   if (trim(par%source_geometry(1:12)) == 'external_cyl' .and. par%rmax < 0.0_wp) then
@@ -73,7 +83,7 @@ contains
   endif
 
   !--- Cylinderical Geometry
-  if (par%geometry == 'cylinder') then
+  if (.not.amr_input.and.par%geometry == 'cylinder') then
      if (par%rmax < 0.0_wp) par%rmax = maxval([par%xmax, par%ymax])
      if (par%nr > 1) then
         par%nx = par%nr
@@ -86,7 +96,7 @@ contains
 
   !--- Spherical Geometry
   ! if rmax > 0 and geometry is not a cyliner, then the system is regarded as a sphere.
-  if (par%rmax > 0.0_wp .and. trim(par%geometry) /= 'cylinder') then
+  if (.not.amr_input.and.par%rmax > 0.0_wp .and. trim(par%geometry) /= 'cylinder') then
      if (len_trim(par%geometry)==0) par%geometry = 'sphere'
      par%xmax = par%rmax
      par%ymax = par%rmax
@@ -105,6 +115,8 @@ contains
 
   !--- MPI-related parameters
   call MPI_COMM_SIZE(MPI_COMM_WORLD, mpar%nproc, ierr)
+  ! The master needs a worker, so one rank processes its own photons.
+  if (mpar%nproc==1) par%use_master_slave=.false.
   call MPI_COMM_RANK(MPI_COMM_WORLD, mpar%p_rank, ierr)
   !The third argument, key, determines the ordering (rank) within each new communicator.
   !call MPI_COMM_SPLIT_TYPE(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, mpar%hostcomm, ierr)
@@ -114,6 +126,28 @@ contains
   call MPI_COMM_SIZE(mpar%SAME_HRANK_COMM, mpar%SAME_HRANK_NPROC, ierr)
 
   !--- grid-type selector (LaRT v2.10 style): map legacy booleans and validate.
+  reflected_axis=[par%xyz_symmetry,par%xyz_symmetry,par%xyz_symmetry.or.par%z_symmetry]
+  if ((par%use_amr_grid.or.par%grid_type=='amr').and.(any(reflected_axis).or.par%xy_periodic)) &
+       error stop 'AMR requires open boundaries: xyz_symmetry, z_symmetry and xy_periodic are unsupported'
+  if ((par%use_clump_medium.or.par%grid_type=='clump').and.par%xy_periodic) &
+       error stop 'xy_periodic requires a Cartesian grid'
+  if (par%xyz_symmetry.and.par%xy_periodic) &
+       error stop 'xyz_symmetry and xy_periodic cannot be combined on the x and y faces'
+  call check_source_scales()
+  if (par%nsource==1.and.listed_sources().and.par%src_tstar(1)<=0.and.par%src_spectrum(1)=='') then
+     par%src_tstar(1)=par%tstar
+     par%src_spectrum(1)=par%source_spectrum
+  endif
+  if (any(reflected_axis)) then
+     if (par%use_clump_medium.or.par%use_amr_grid.or.par%grid_type/='car') &
+         error stop 'Reflected domains require a Cartesian grid'
+     call check_fundamental_sources()
+     if (par%xyz_symmetry.and.par%geometry=='cylinder'.and.par%spiral_m>0.and.par%spiral_amp/=0) &
+         error stop 'xyz_symmetry is incompatible with spiral modulation of cylinder density; use the full x,y grid'
+     ! Rays propagate across the reconstructed full box, including observer rays.
+     par%xyz_symmetry=.false.
+     par%z_symmetry=.false.
+  endif
   if (par%use_clump_medium) par%grid_type = 'clump'
   if (par%use_amr_grid)     par%grid_type = 'amr'
   if (trim(par%grid_type) == 'amr') then
@@ -121,27 +155,27 @@ contains
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: amr_type = ''ramses'' is not read directly; convert with '// &
            'python/AMR_grid/convert_ramses_to_generic.py first.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%amr_file) == 0) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: grid_type=''amr'' requires par%amr_file.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
   endif
   if (trim(par%grid_type) == 'clump') then
      if (par%rmax <= 0.0_wp) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%rmax > 0 (sphere radius).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (par%clump_radius <= 0.0_wp) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%clump_radius > 0.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%clump_input_file) == 0 .and. par%clump_N_clumps <= 0 .and. &
          par%clump_f_vol <= 0.0_wp .and. par%clump_f_cov <= 0.0_wp) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: clump medium requires one of clump_N_clumps / clump_f_vol / clump_f_cov (or clump_input_file).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
   endif
 
@@ -164,16 +198,16 @@ contains
        if (mpar%p_rank == 0) write(*,'(a)') &
           'ERROR: par%spectrum_type must be ''shape'' (default), ''per_um'', '// &
           '''per_ang'', ''per_hz'', or ''per_ev''.'
-       call MPI_FINALIZE(ierr);  stop
+       call MPI_FINALIZE(ierr);  stop 1
     end select
     if (is_phys .and. .not. par%use_sed) then
        if (mpar%p_rank == 0) write(*,'(a)') &
           'ERROR: a physical par%spectrum_type requires par%use_sed = .true. (SED mode only).'
-       call MPI_FINALIZE(ierr);  stop
+       call MPI_FINALIZE(ierr);  stop 1
     endif
     has_global_spec = len_trim(par%source_spectrum) > 0
     has_any_srcspec = .false.
-    if (par%nsource > 1) then
+    if (listed_sources()) then
        do is = 1, min(par%nsource, MAX_SRC)
           if (len_trim(par%src_spectrum(is)) > 0) has_any_srcspec = .true.
        enddo
@@ -211,12 +245,12 @@ contains
      if (par%use_stokes) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%use_sed is incompatible with par%use_stokes (Henyey-Greenstein path only, Stage 1).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (par%use_ag_list .or. par%use_tau_list) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%use_sed is incompatible with the (a,g)/tau scans (use_ag_list / use_tau_list).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (trim(par%source_geometry(1:8)) == 'external' .and. &
          trim(par%spectrum_type) /= 'shape' .and. len_trim(par%distance_unit) == 0 .and. &
@@ -225,13 +259,16 @@ contains
         'the surface-area conversion uses code units (par%distance2cm = 1).'
      call setup_sed()
      !--- Stage 6: multiple stellar source components (activated when nsource>1).
-     if (par%nsource > 1) call setup_sources()
+     if (listed_sources()) call setup_sources()
   endif
 
   !--- monochromatic multiple internal sources (the SED path is handled above).
   !--- setup_sources sets use_sources = .true. so gen_photon dispatches to the
   !--- luminosity-weighted component sampler.
-  if (.not. par%use_sed .and. par%nsource > 1) call setup_sources()
+  if (.not. par%use_sed .and. listed_sources()) call setup_sources()
+
+  if (.not.listed_sources().and.is_point_source(par%source_geometry,.false.)) &
+      par%luminosity=par%luminosity*point_images(par%xs_point,par%ys_point,par%zs_point)
 
   !--- compose (task C2): an internal source coexisting with an external field
   !--- (not the 'external_*' external-only shorthand).  Runs after the internal
@@ -249,19 +286,19 @@ contains
      if (par%use_stokes) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%launch_sequence=''sobol'' is incompatible with par%use_stokes.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (par%use_ag_list .or. par%use_tau_list) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%launch_sequence=''sobol'' is incompatible with the (a,g)/tau scans '// &
            '(use_ag_list / use_tau_list).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%radiation_angular_PDF_file) > 0) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%launch_sequence=''sobol'' does not support an anisotropic external '// &
            'field (par%radiation_angular_PDF_file).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      call qmc_setup(par%qmc_seed)
      if (mpar%p_rank == 0) then
@@ -272,19 +309,19 @@ contains
      if (mpar%p_rank == 0) write(*,'(3a)') &
         'ERROR: par%launch_sequence = ''', trim(par%launch_sequence), &
         ''' (use ''random'' or ''sobol'').'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   end select
 
   !--- Stage 2: J_lambda tally restrictions.
   if (par%save_jlam) then
      if (.not. par%use_sed) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: par%save_jlam requires par%use_sed = .true.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (.not. (trim(par%grid_type) == 'car' .or. trim(par%grid_type) == 'amr') .or. par%xy_periodic) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%save_jlam supports the Cartesian and AMR grids only (no clump / xy_periodic).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
   endif
 
@@ -292,14 +329,14 @@ contains
   if (par%use_dustemis) then
      if (.not. par%use_sed) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: par%use_dustemis requires par%use_sed = .true.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      select case (trim(par%dust_emission_method))
      case ('lucy')
         if (.not. par%save_jlam) then
            if (mpar%p_rank == 0) write(*,'(a)') &
               'ERROR: dust_emission_method=''lucy'' requires par%save_jlam = .true.'
-           call MPI_FINALIZE(ierr);  stop
+           call MPI_FINALIZE(ierr);  stop 1
         endif
      case ('bw01')
         !--- Bjorkman & Wood needs only the mixture opacity, which comes from
@@ -308,7 +345,7 @@ contains
         if (mpar%p_rank == 0) write(*,'(3a)') &
            'ERROR: par%dust_emission_method = ''', trim(par%dust_emission_method), &
            ''' (use ''lucy'' or ''bw01'').'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      end select
      if (par%luminosity <= 1.0_wp .and. mpar%p_rank == 0) write(*,'(a)') &
         'WARNING: par%luminosity <= 1; set it to the physical stellar luminosity [erg/s] for absolute dust temperatures.'
@@ -327,7 +364,7 @@ contains
         if (mpar%p_rank == 0) write(*,'(3a)') &
            'ERROR: par%dust_model = ''', trim(par%dust_model), &
            ''' unknown (use ''astrodust'', ''dl07'', ''mrn'', ''zubko'', ''themis'', or ''g18d'').'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      end select
   endif
 
@@ -338,7 +375,7 @@ contains
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: scan (use_ag_list / use_tau_list) is incompatible with par%use_stokes (Henyey-Greenstein path only).'
         call MPI_FINALIZE(ierr)
-        stop
+        stop 1
      endif
      !--- (tau scan + external illumination is now supported: the external
      !--- direct peel writes the tau-axis direct image; see external_radiation.f90.)
@@ -365,11 +402,22 @@ contains
      endif
   endif
 
+  !--- Output names: a given par%out_file is checked with the other quoted
+  !--- values of &parameters above; a composed name must fit its key.
   if (len_trim(par%out_file) == 0) then
-     par%base_name = trim(get_base_input_name(model_infile))
+     call check_name_capacity('par%base_name', get_base_input_name(model_infile), len(par%base_name))
+     par%base_name = get_base_input_name(model_infile)
+     call check_name_capacity('par%out_file', trim(par%base_name)//'_obs'//trim(io_file_extension(par%file_format)), &
+        len(par%out_file))
      par%out_file  = trim(par%base_name)//'_obs'//trim(io_file_extension(par%file_format))
   else
-     par%base_name = trim(get_base_name(trim(par%out_file)))
+     par%base_name = get_base_name(trim(par%out_file))
+     if (len_trim(par%base_name)==0) error stop 'par%out_file must name a file'
+     islash=index(par%base_name,'/',back=.true.)
+     if (islash>0) then
+        inquire(file=par%base_name(:islash)//'.',exist=output_directory_exists)
+        if (.not.output_directory_exists) error stop 'Output directory does not exist: '//par%base_name(:islash)
+     endif
      !--- par%file_format is authoritative. If par%out_file carries a different
      !    extension than par%file_format implies, rewrite the extension
      !    (preserving the directory prefix) and warn the user. This avoids the
@@ -377,8 +425,8 @@ contains
      !    derived files (peeloff, sightline, ...) in another, since the
      !    derived names always use par%file_format.
      block
-       character(len=128) :: expected_ext, current_ext, dir_part, new_out_file
-       integer :: idir, lo
+       character(len=:), allocatable :: expected_ext, current_ext, new_out_file
+       integer :: lo
        expected_ext = io_file_extension(par%file_format)
        lo           = len_trim(par%out_file)
        current_ext  = ''
@@ -393,13 +441,8 @@ contains
           if (par%out_file(lo-2:lo) == '.h5') current_ext = '.h5'
        endif
        if (trim(current_ext) /= trim(expected_ext)) then
-          idir = index(par%out_file, '/', back=.true.)
-          if (idir > 0) then
-             dir_part = par%out_file(1:idir)
-          else
-             dir_part = ''
-          endif
-          new_out_file = trim(dir_part)//trim(par%base_name)//trim(expected_ext)
+          new_out_file = trim(par%base_name)//trim(expected_ext)
+          call check_name_capacity('par%out_file', new_out_file, len(par%out_file))
           if (mpar%p_rank == 0) then
              write(*,'(a)')  '---'
              write(*,'(4a)') 'WARNING: par%out_file (', trim(par%out_file), &
@@ -425,7 +468,98 @@ contains
   endif
 
   return
+  contains
+  subroutine check_name_capacity(key, name, capacity)
+  !--- Stops when a composed output name does not fit its key.
+  character(len=*), intent(in) :: key, name
+  integer,          intent(in) :: capacity
+  if (len_trim(name) <= capacity) return
+  write(msg,'(a,i0,a,i0,a)') ' has ',len_trim(name),' characters; the capacity of the key is ',capacity, &
+     ' (set a shorter par%out_file or rename the input file)'
+  error stop 'Output name too long for '//key//': '//trim(name)//trim(msg)
+  end subroutine check_name_capacity
+  function command_argument(i) result(argument)
+  !--- Command argument i at its full length.
+  integer, intent(in) :: i
+  character(len=:), allocatable :: argument
+  integer :: n, status
+  call get_command_argument(i, length=n, status=status)
+  if (status /= 0) then
+     write(msg,'(a,i0,a,i0)') 'Cannot retrieve command argument ',i,': status ',status
+     error stop trim(msg)
+  endif
+  allocate(character(len=n) :: argument)
+  if (n > 0) call get_command_argument(i, argument, status=status)
+  if (status /= 0) then
+     write(msg,'(a,i0,a,i0)') 'Cannot retrieve command argument ',i,': status ',status
+     error stop trim(msg)
+  endif
+  end function command_argument
   end subroutine read_input
+
+  subroutine check_source_scales()
+    use define, only: par, wp, MAX_SRC, listed_sources, is_point_source
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    integer :: i
+    real(wp) :: height
+    character(len=32) :: geometry
+    if (par%nsource > MAX_SRC) error stop 'nsource exceeds the source array capacity'
+    do i=1,par%nsource
+       geometry=par%source_geometry
+       height=par%source_zscale
+       if (listed_sources()) then
+          geometry=par%src_geometry(i)
+          height=par%src_zscale(i)
+       endif
+       if (listed_sources()) then
+          select case(geometry)
+          case('sersic','boxy','bar','xbar')
+             if (.not.all(ieee_is_finite([par%src_reff(i),par%src_axial_ratio(i),par%rmax]))) &
+                 error stop 'Bulge scale, flattening and outer radius must be finite'
+             if (min(par%src_reff(i),par%src_axial_ratio(i),par%rmax)<=0) &
+                 error stop 'Bulge scale, flattening and outer radius must be positive'
+             if (geometry/='sersic'.and..not.(par%src_boxiness(i)>0)) error stop 'Bulge boxiness must be positive'
+             if ((geometry=='sersic'.or.geometry=='boxy').and..not.(par%src_sersic_index(i)>0)) &
+                 error stop 'Bulge index must be positive'
+          end select
+       endif
+       select case(geometry)
+       case('gaussian','exponential','sech','exp_spiral')
+          if (.not.ieee_is_finite(height)) error stop 'Stellar vertical scale height must be finite and positive'
+          if (height<=0) error stop 'Stellar vertical scale height must be finite and positive'
+       end select
+    enddo
+  end subroutine check_source_scales
+
+  subroutine check_fundamental_sources()
+    use define, only: par, wp, MAX_SRC, listed_sources, is_point_source
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    integer :: i
+    real(wp) :: lower(3), upper(3), position(3)
+    upper = [par%xmax, par%ymax, par%zmax]
+    lower = -upper
+    lower(3) = 0
+    if (par%xyz_symmetry) lower(1:2) = 0
+    if (par%nsource > MAX_SRC) error stop 'nsource exceeds the source array capacity'
+    do i = 1, par%nsource
+       if (.not.listed_sources()) then
+          if (par%xyz_symmetry.and.par%source_geometry=='exp_spiral'.and.par%spiral_m>0.and.par%spiral_amp/=0) then
+             if (par%source_rscale>0) error stop 'xyz_symmetry is incompatible with modulated exp_spiral sources; use the full x,y grid'
+          endif
+          if (.not.is_point_source(par%source_geometry,.false.)) cycle
+          position = [par%xs_point, par%ys_point, par%zs_point]
+       else
+          if (par%xyz_symmetry.and.par%src_geometry(i)=='exp_spiral'.and.par%spiral_m>0.and.par%spiral_amp/=0) then
+             if (par%src_rscale(i)>0) error stop 'xyz_symmetry is incompatible with modulated exp_spiral sources; use the full x,y grid'
+          endif
+          if (.not.is_point_source(par%src_geometry(i),.true.)) cycle
+          position = [par%src_x(i), par%src_y(i), par%src_z(i)]
+       endif
+       if (.not.all(ieee_is_finite(position)) .or. any(position < lower) .or. any(position > upper)) &
+          error stop 'The source list must hold fundamental-domain sources only'
+    enddo
+  end subroutine check_fundamental_sources
+
   !---------------------------------------
   subroutine setup_scattering_matrix(scatt_mat_file)
   use define
@@ -514,9 +648,7 @@ contains
   !--- procedure pointer for raytrace routine
   raytrace_to_edge => raytrace_to_edge_car
 
-  if (par%xyz_symmetry) then
-     raytrace_to_tau => raytrace_to_tau_car_xyzsym
-  else if (par%xy_periodic) then
+  if (par%xy_periodic) then
      if (par%nx == 1 .and. par%ny == 1) then
         raytrace_to_tau => raytrace_to_tau_car_zonly
      else
@@ -605,7 +737,7 @@ contains
   subroutine setup_compose
   use define
   use compose_mod
-  use sed_mod, only : setup_sed_external, ext_surface_area
+  use sed_mod, only : setup_sed_external, ext_surface_area, sed_lum, sed_ext_lum
   use mpi
   implicit none
   real(kind=wp) :: L_int, L_ext, L_tot, J_ext, A_surf
@@ -633,13 +765,13 @@ contains
   if (par%use_stokes) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: composing an internal source with an external field is not supported with par%use_stokes.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   if (par%use_ag_list .or. par%use_tau_list) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: composing an internal source with an external field is not supported with the '// &
         '(a,g)/tau scans (use_ag_list / use_tau_list).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- resolve the external-field boundary geometry (default from geometry/rmax).
@@ -657,14 +789,14 @@ contains
      if (.not. (par%rmax > 0.0_wp)) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%ext_geometry = ''sph'' requires par%rmax > 0.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
   case ('cyl', 'rec')
      !--- ok
   case default
      if (mpar%p_rank == 0) write(*,'(3a)') &
         'ERROR: par%ext_geometry = ''', trim(par%ext_geometry), ''' (use ''sph'', ''cyl'', or ''rec'').'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   end select
 
   !--- internal luminosity (already fixed by setup_sed / setup_sources).
@@ -683,7 +815,7 @@ contains
   if (.not. (L_ext > 0.0_wp)) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: composed external luminosity L_ext = pi*J*A is not positive (check par%ext_intensity / ext_spectrum).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   L_tot          = L_int + L_ext
@@ -691,6 +823,7 @@ contains
   Lpacket_tot    = L_tot/dble(par%nphotons)
   par%luminosity = L_tot
   compose_ext    = .true.
+  if (par%use_sed) sed_lum = int_lum_frac*sed_lum + (L_ext/L_tot)*sed_ext_lum
 
   if (mpar%p_rank == 0) then
      write(*,'(a)')        '--- Compose: internal source + external field (task C2) ---'

@@ -59,7 +59,10 @@ it to `OBJSB` in the `Makefile` in dependency order.
 mpirun -np <N> ./MoCafe.x <input>.in
 ```
 
-The single argument is a Fortran namelist file.  Sample inputs and `run.sh`
+The single argument is a Fortran namelist file with one `&parameters` group.
+End the group with `/`. Only whitespace and comments may follow. Overlong
+character values and values that fill an entire key are errors. Path values
+can use up to 1023 characters. Sample inputs and `run.sh`
 scripts are under `examples/*/`.
 
 ### Reference
@@ -81,7 +84,7 @@ All parameters take the `par%` prefix in the namelist (`&parameters / par%... /`
 | `launch_sequence` | `'random'` | `'sobol'` replaces the launch draws (origin/component/wavelength/direction/entry) by an Owen-scrambled Sobol point indexed by the global photon number; transport draws stay on the Mersenne Twister.  See below |
 | `qmc_seed` | 12345 | Scramble seed for `'sobol'`; a different seed is an independent replicate |
 | `luminosity` | 1.0 | Source luminosity (output is per unit luminosity) |
-| `use_master_slave` | `.true.` | Master–slave MPI (vs. equal-share when `.false.`) |
+| `use_master_slave` | `.true.` | Master–slave MPI with two or more ranks. One rank uses equal share. |
 | `num_send_at_once` | 10000 | Photon batch size in master–slave mode |
 | `use_reduced_wgt` | `.true.` | Forced first scattering + reduced-weight immortal photons |
 
@@ -95,11 +98,23 @@ All parameters take the `par%` prefix in the namelist (`&parameters / par%... /`
 | `rmax` | -999 | Sphere radius; if `>0` and not a cylinder, the box becomes a cube of side `rmax` and density is 0 for `r > rmax` |
 | `rmin` | 0.0 | Inner cavity radius (shell / clump cavity) |
 | `geometry` | `''` | `'sphere'`, `'cylinder'`, `'Plummer'` (else a uniform/file box) |
-| `xyz_symmetry` | `.false.` | Use 1/8 of the box (auto-disabled if any of nx/ny/nz = 1, and not for peel-off) |
+| `xyz_symmetry` | `.false.` | Use the positive octant as the fundamental Cartesian domain |
 | `xy_periodic` | `.false.` | Periodic slab in x,y |
-| `z_symmetry` | `.false.` | Mirror at z = 0 |
+| `z_symmetry` | `.false.` | Use the positive-z half as the fundamental Cartesian domain |
 
-The system center is always at `(0, 0, 0)`.
+The system center is always at `(0, 0, 0)`. With reflection, the cell counts
+describe the fundamental domain. An odd count on a reflected axis includes
+a whole central cell shared by the two sides. The input source list holds
+point sources in the fundamental domain. MoCafe assigns the listed luminosity
+to each distinct mirror image and uses the full-domain luminosity for
+transport and observer normalization. A source on a reflecting plane is
+counted once across that plane. The observer rays traverse the full domain.
+Cell outputs use the fundamental shape. `taumax` measures the polar optical
+depth from the midplane. Spiral modulation of a disk source or cylinder
+density requires a full x-y grid. The xy-periodic option cannot be
+combined with xyz reflection. AMR requires open boundaries. The AMR box
+comes from the mesh header. A uniform source with no positive radius fills
+that box, which also determines the default field of view.
 
 ### Grid type
 
@@ -198,11 +213,19 @@ See `docs/MoCafe_Geometry.pdf` for the angle conventions.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `file_format` | `'hdf5'` | `'hdf5'` or `'fits'` — authoritative for the output container |
-| `out_file` | `''` | Output base name (derived from the input name if empty) |
+| `out_file` | `''` | Output file with optional directory. When blank, derive the name from the input and write in the launch directory. |
 | `out_bitpix` | -32 | FITS bitpix (-32 = float32, -64 = float64) |
 | `save_direc0` | `.false.` | Also write the unattenuated direct image `Direct0` |
 | `output_normalization` | `'luminosity'` | Output normalization |
 | `sightline_tau` | `.false.` | Also write a sight-line optical-depth map for each pixel |
+
+The `TOT_LUM` image header gives the total source luminosity. For an
+external isotropic field of mean intensity `J`, the incident luminosity
+is `pi * J * A`, where `A` is the illuminated boundary area. Under
+`output_normalization='intensity'`, a relative external field uses
+`J=1`. An absolute external spectrum retains its specified or
+spectrum-derived `J` in this header. An xy-periodic rectangular field
+enters through the two z faces.
 
 ---
 
@@ -401,9 +424,14 @@ dust emission lands in the observer `Scattered` SED image.
 
 ### 5. Multiple stellar populations and galaxy models
 
+A catalog can contain one entry. With `nsource=1`, a positive
+`src_lum(1)` or `src_tstar(1)`, a spectrum file, a non-default
+`src_geometry(1)`, or a nonzero `src_x/y/z(1)` selects the
+catalog. Otherwise the scalar source keys apply.
+
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `nsource` | 1 | Number of stellar components (>1 activates multi-source) |
+| `nsource` | 1 | Number of entries in the stellar source catalog |
 | `src_geometry(i)` | `'point'` | Geometry of each source (see the list below) |
 | `src_tstar(i)` | -999 | Planck temperature of each source [K] |
 | `src_spectrum(i)` | `''` | Spectrum file of each source (overrides `src_tstar`) |
@@ -767,7 +795,9 @@ sed = mocafe_io.load_mocafe('run_dustsed.h5').dust_sed()   # dust SED + maps
 
 ## Output Formats
 
-`par%file_format` is authoritative.  If `par%out_file`'s extension disagrees,
+A directory in `par%out_file` must exist and receives the observer,
+optical-depth, radiation-field, dust, and clump output files. Relative
+output paths start in the launch directory. `par%file_format` is authoritative.  If `par%out_file`'s extension disagrees,
 MoCafe rewrites it (and warns) so the main file and all derived files
 (peel-off Stokes split, sight-line tau, images for each observer) stay in one format.
 

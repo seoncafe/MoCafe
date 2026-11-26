@@ -1,8 +1,9 @@
 module external_radiation
+  use reflection_mod, only: reflected_axis
   use define
   use random
   use mathlib
-  use raytrace, only : raytrace_to_edge_car
+  use octree_mod, only: amr_find_leaf
   use scan_mod, only : scan_nt, scan_s
 
   !--- external radiation distribution vs. cos(theta), theta = angle from z-axis.
@@ -32,8 +33,8 @@ subroutine setup_radiation_angular_PDF(fname)
   use memory_mod
   use mpi
   implicit none
-  character(len=128) :: fname
-  integer :: unit, info, ncost
+  character(len=*), intent(in) :: fname
+  integer :: unit, info, ncost, i
   real(kind=wp) :: cost1, PDF1, PDF_sum
 
   if (.not.ISRF%initialized) then
@@ -49,6 +50,14 @@ subroutine setup_radiation_angular_PDF(fname)
      close(unit)
      !-- Note that the sum of PDF should be 2.
      ncost   = size(ISRF%cost)
+     if(reflected_axis(3)) then
+        if(ncost<2) error stop 'Reflected external illumination needs an angular PDF on [-1,1]'
+        do i=1,ncost
+           call interp_eq(ISRF%cost,ISRF%PDF,-ISRF%cost(i),PDF1)
+           if(abs(PDF1-ISRF%PDF(i))>1.e-12_wp*maxval(abs(ISRF%PDF))) &
+              error stop 'Reflected external illumination requires a z-even radiation_angular_PDF_file'
+        enddo
+     endif
      PDF_sum = 0.5_wp * sum((ISRF%PDF(2:ncost)+ISRF%PDF(1:ncost-1)) * abs(ISRF%cost(2:ncost)-ISRF%cost(1:ncost-1)))
      ISRF%PDF(:)      = ISRF%PDF(:)/PDF_sum * 2.0_wp
      ISRF%initialized = .true.
@@ -372,7 +381,7 @@ subroutine external_illumination_cyl(photon,grid)
    real(kind=wp) :: kx,ky,kz,mx,my,mz,nx,ny,nz
    !---
    area1 = 2.0_wp*pi*par%rmax**2
-   area2 = 4.0_wp*pi*par%rmax*(2.0_wp*par%zmax)
+   area2 = twopi*par%rmax*grid%zrange
    frac  = area1/(area1 + area2)
 
    !--- random number for incident location
@@ -382,21 +391,21 @@ subroutine external_illumination_cyl(photon,grid)
       photon%x = rr*cos(phi)
       photon%y = rr*sin(phi)
 
-      kx = 1.0
-      ky = 0.0
-      kz = 0.0
-      mx = 0.0
-      my = 1.0
-      mz = 0.0
-      nx = 0.0
-      ny = 0.0
+      mx = 1.0_wp
+      my = 0.0_wp
+      mz = 0.0_wp
+      nx = 0.0_wp
+      ny = 1.0_wp
+      nz = 0.0_wp
+      kx = 0.0_wp
+      ky = 0.0_wp
       select case(floor(2.0*rand_number()))
       case (0)
-         photon%z = grid%xface(grid%nx+1)
-         nz       = 1.0
+         photon%z = grid%zface(grid%nz+1)
+         kz       = 1.0
       case (1)
-         photon%z = grid%xface(1)
-         nz       = -1.0
+         photon%z = grid%zface(1)
+         kz       = -1.0
       end select
    else
       phi      = twopi*rand_number()
@@ -456,6 +465,27 @@ subroutine external_illumination_cyl(photon,grid)
    endif
 end subroutine external_illumination_cyl
 !--------------------------------------------------
+integer function incident_box_face(grid,u) result(face)
+   type(grid_type),intent(in) :: grid
+   real(wp),intent(in) :: u
+   real(wp) :: ax,ay,az,v
+   if(par%xy_periodic) then
+      face=merge(5,6,u<0.5_wp)
+      return
+   endif
+   ax=grid%yrange*grid%zrange
+   ay=grid%xrange*grid%zrange
+   az=grid%xrange*grid%yrange
+   v=u*2*(ax+ay+az)
+   if(v<2*ax) then
+      face=merge(1,2,v<ax)
+   else if(v<2*(ax+ay)) then
+      face=merge(3,4,v<2*ax+ay)
+   else
+      face=merge(5,6,v<2*(ax+ay)+az)
+   endif
+end function incident_box_face
+
 subroutine external_illumination_rec(photon,grid)
    implicit none
    type(photon_type), intent(inout) :: photon
@@ -480,7 +510,7 @@ subroutine external_illumination_rec(photon,grid)
    ny = 0.0
    nz = 0.0
    !--- random number for incident location
-   select case(floor(6.0*rand_number() + 1.0))
+   select case(incident_box_face(grid,rand_number()))
    case (1)
       photon%x = grid%xface(grid%nx+1)
       photon%y = grid%yrange * rand_number() + grid%ymin
@@ -574,7 +604,7 @@ subroutine external_illumination_cyl_qmc(photon,grid,u_face,u_s1,u_s2,u_cap,u_mu
    real(kind=wp) :: kx,ky,kz,mx,my,mz,nx,ny,nz
    !---
    area1 = 2.0_wp*pi*par%rmax**2
-   area2 = 4.0_wp*pi*par%rmax*(2.0_wp*par%zmax)
+   area2 = twopi*par%rmax*grid%zrange
    frac  = area1/(area1 + area2)
 
    !--- incident location
@@ -584,21 +614,21 @@ subroutine external_illumination_cyl_qmc(photon,grid,u_face,u_s1,u_s2,u_cap,u_mu
       photon%x = rr*cos(phi)
       photon%y = rr*sin(phi)
 
-      kx = 1.0
-      ky = 0.0
-      kz = 0.0
-      mx = 0.0
-      my = 1.0
-      mz = 0.0
-      nx = 0.0
-      ny = 0.0
+      mx = 1.0_wp
+      my = 0.0_wp
+      mz = 0.0_wp
+      nx = 0.0_wp
+      ny = 1.0_wp
+      nz = 0.0_wp
+      kx = 0.0_wp
+      ky = 0.0_wp
       select case(floor(2.0*u_cap))
       case (0)
-         photon%z = grid%xface(grid%nx+1)
-         nz       = 1.0
+         photon%z = grid%zface(grid%nz+1)
+         kz       = 1.0
       case (1)
-         photon%z = grid%xface(1)
-         nz       = -1.0
+         photon%z = grid%zface(1)
+         kz       = -1.0
       end select
    else
       phi      = twopi*u_s1
@@ -667,7 +697,7 @@ subroutine external_illumination_rec_qmc(photon,grid,u_face,u_s1,u_s2,u_mu,u_phi
    ny = 0.0
    nz = 0.0
    !--- incident location
-   select case(floor(6.0*u_face + 1.0))
+   select case(incident_box_face(grid,u_face))
    case (1)
       photon%x = grid%xface(grid%nx+1)
       photon%y = grid%yrange * u_s1 + grid%ymin
@@ -780,7 +810,8 @@ subroutine peeling_direct_external_sph1(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       call raytrace_to_edge_car(pobs,grid,tau)
+       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then
           !--- polychromatic (tau) scan: the direct beam gains a tau axis,
@@ -834,7 +865,7 @@ subroutine peeling_direct_external_sph2(photon,grid)
   vphi   = twopi*rand_number()
   cosvp  = cos(vphi)
   sinvp  = sin(vphi)
-  lum_fac = (1.0+cosvt0)/(twopi*3.0*cosvt0**2)*( 2.0*cosvt0**2 - (1.0-cosvt0)*(1.0 - sqrt(1.0-cosvt0**2)) )
+  lum_fac = (1.0_wp+cosvt0)/(3.0_wp*twopi)*(2.0_wp-(1.0_wp-cosvt0)/(1.0_wp+sqrt(1.0_wp-cosvt0**2)))
   !--- Note that lum_fac = 1/(4pi) as distance -> infinity. (comment added on 2024.04.30)
   !print*,lum_fac
 
@@ -851,10 +882,10 @@ subroutine peeling_direct_external_sph2(photon,grid)
 
     !-- (xx, yy, zz) = a direction vector of a point on the cloud surface
     !--                defined by (vartheta, varphi) about the cloud-observer sightline.
-    if (abs(kz0) >= 0.99999999999_wp) then
+    if (kx0 == 0.0_wp .and. ky0 == 0.0_wp) then
        xx  = sinvt*cosvp
        yy  = sinvt*sinvp
-       zz  = cosvt
+       zz  = cosvt*kz0
     else
        kr0 = sqrt(kx0**2 + ky0**2)
        xx  = cosvt*kx0 + sinvt*(kz0*kx0*cosvp - ky0*sinvp)/kr0
@@ -903,7 +934,8 @@ subroutine peeling_direct_external_sph2(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       call raytrace_to_edge_car(pobs,grid,tau)
+       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then
           !--- polychromatic (tau) scan: the direct beam gains a tau axis,
@@ -993,7 +1025,8 @@ subroutine peeling_direct_external_rec1(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       call raytrace_to_edge_car(pobs,grid,tau)
+       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then
           !--- polychromatic (tau) scan: the direct beam gains a tau axis,
@@ -1087,7 +1120,8 @@ subroutine peeling_direct_external_cyl1(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       call raytrace_to_edge_car(pobs,grid,tau)
+       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then
           !--- polychromatic (tau) scan: the direct beam gains a tau axis,

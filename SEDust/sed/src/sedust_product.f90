@@ -1,4 +1,5 @@
 module sedust_product_mod
+   use sed_paths, only: SED_PATHLEN
    ! Reads the SEDust optics products out of data/<model>/sedust_<model>.h5 -- the
    ! wavelength axis, the (lambda, a_eff) cross-section tables, and the
    ! size-integrated extinction curve.  sedust_h5.f90 knows HDF5; this knows
@@ -84,7 +85,7 @@ contains
       ! because a D03 astrosilicate index is not DL07's any more than it is
       ! Zubko's.  A host then ships data_dir/<model>/ for what it runs.
       character(len=*), intent(in) :: data_dir, model
-      character(len=512) :: d
+      character(len=SED_PATHLEN) :: d
       integer :: k
       k = len_trim(data_dir)
       if (k == 0) then
@@ -100,7 +101,7 @@ contains
    function sedust_h5_file(data_dir, model) result(path)
       ! The model's product, inside its own directory.
       character(len=*), intent(in) :: data_dir, model
-      character(len=512) :: path
+      character(len=SED_PATHLEN) :: path
       path = trim(sedust_dir(data_dir, model))//'sedust_'//trim(model)//'.h5'
    end function sedust_h5_file
 

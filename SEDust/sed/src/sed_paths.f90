@@ -23,7 +23,7 @@ module sed_paths
    public :: sed_set_data_root, sed_get_data_root, sed_data_path
    public :: SED_PATHLEN
 
-   integer, parameter :: SED_PATHLEN = 512
+   integer, parameter :: SED_PATHLEN = 2048
    character(len=*), parameter :: DEFAULT_ROOT = '../data'
 
    character(len=SED_PATHLEN), save :: data_root = DEFAULT_ROOT

@@ -65,8 +65,7 @@ contains
   cxb = ox + 0.5_wp*boxlen;  cyb = oy + 0.5_wp*boxlen;  czb = oz + 0.5_wp*boxlen
   xleaf = xleaf - cxb;  yleaf = yleaf - cyb;  zleaf = zleaf - czb
   half  = 0.5_wp * boxlen
-  par%rmax = half;  par%xmax = half;  par%ymax = half;  par%zmax = half
-  par%xyz_symmetry = .false.;  par%xy_periodic = .false.;  par%z_symmetry = .false.
+  par%xmax = half;  par%ymax = half;  par%zmax = half
 
   if (mpar%p_rank == 0) then
      write(*,'(a,i12)')   ' AMR: nleaf      = ', nleaf

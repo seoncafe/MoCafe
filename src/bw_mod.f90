@@ -13,6 +13,7 @@ module bw_mod
 !--- C_ext*(1-albedo) from the SED extinction table (par%kext_file); PAH /
 !--- stochastic-heating features are NOT captured (that is Mode 1, Lucy+SEDust).
   use define
+  use reflection_mod, only: stored_cell, stored_ijk, positive_cell, cell_images, input_shape, reflected_axis
   use utility,      only : time_stamp
   use cellinfo_mod, only : ncell_total, cell_rhokap, cell_volume, cell_center, &
                            cell_id_of_photon, car_ijk
@@ -32,7 +33,7 @@ module bw_mod
   !--- (nl+1, NT) lambda*C_abs*dB/dT at the bin EDGES: the shape a reemitted
   !--- photon's wavelength is drawn from inside its bin, read as a power law.
   real(kind=wp), allocatable :: emit_lamf_edge(:,:)
-  real(kind=wp), allocatable :: cell_A(:)      ! (ncell) absorbed power (rank-local) [erg/s]
+  real(kind=wp), allocatable :: cell_A(:)      ! (ncell) orbit absorbed power (rank-local) [erg/s]
   real(kind=wp), allocatable :: cell_T(:)      ! (ncell) current dust temperature [K]
   integer :: nx=0, ny=0, nz=0, ncell_tot=0
   real(kind=wp) :: bw_d2c = 0.0_wp             ! distance2cm^2/Cext_ref (N_H = rhokap*Vcode*bw_d2c)
@@ -81,6 +82,10 @@ contains
   Tlo = par%sed_Tlo;  Thi = par%sed_Thi
   nx = grid%nx;  ny = grid%ny;  nz = grid%nz
   ncell_tot = ncell_total(grid)
+  if (any(reflected_axis)) then
+     ncell_tot = product(input_shape)
+     nx=input_shape(1); ny=input_shape(2); nz=input_shape(3)
+  endif
   bw_d2c = par%distance2cm**2 / sed_cext_ref
 
   allocate(kabs(nl), Tgrid(NT), kappB(NT), cdf_emit(nl, NT), emit_lamf_edge(nl+1, NT))
@@ -153,14 +158,16 @@ contains
   implicit none
   type(photon_type), intent(inout) :: photon
   type(grid_type),   intent(in)    :: grid
-  integer :: ic, it, lo, hi, mid, il
+  integer :: ic, ipc, it, lo, hi, mid, il
   real(kind=wp) :: N_H, target_kappB, u, ulo, ubin, cost, sint, phi
 
-  ic = cell_id_of_photon(photon, grid)
+  ipc = cell_id_of_photon(photon, grid)
+  ic = stored_cell(ipc)
   cell_A(ic) = cell_A(ic) + photon%Lpacket
 
-  !--- equilibrium temperature: 4 pi N_H kappB(T) = absorbed power.
-  N_H = cell_rhokap(grid,ic)*cell_volume(grid,ic)*bw_d2c
+  !--- Equilibrium uses the absorbed power and hydrogen count summed over
+  !--- the same orbit: 4 pi N_H kappB(T) = absorbed power.
+  N_H = cell_rhokap(grid,ipc)*cell_volume(grid,ipc)*cell_images(ic)*bw_d2c
   if (N_H <= 0.0_wp) then
      it = 1
   else
@@ -236,10 +243,11 @@ contains
   subroutine bw_Tmap(grid)
   implicit none
   type(grid_type), intent(in) :: grid
-  integer :: ic, i, j, k, it, lo, hi, mid
+  integer :: ic, ipc, i, j, k, it, lo, hi, mid
   real(kind=wp) :: N_H, target_kappB
   do ic = 1, ncell_tot
-     N_H = cell_rhokap(grid,ic)*cell_volume(grid,ic)*bw_d2c
+     ipc = positive_cell(ic)
+     N_H = cell_rhokap(grid,ipc)*cell_volume(grid,ipc)*cell_images(ic)*bw_d2c
      if (N_H <= 0.0_wp .or. cell_A(ic) <= 0.0_wp) then
         cell_T(ic) = Tgrid(1);  cycle
      endif
@@ -329,14 +337,16 @@ contains
   implicit none
   type(grid_type), intent(in) :: grid
   type(io_file_type) :: file
-  character(len=192) :: filename
+  character(len=:), allocatable :: filename
   real(kind=wp), allocatable :: Tmap(:,:,:), Amap(:,:,:), Tleaf(:), Aleaf(:), leafxyz(:,:)
   real(kind=wp) :: cx, cy, cz
-  integer :: ic, i, j, k, status
+  integer :: ic, q(3), i, j, k, status
   if (mpar%p_rank /= 0) return
   status = 0
   filename = trim(get_base_name(par%out_file))//'_bwdust'//trim(io_file_extension(par%file_format))
+  status = 0
   call io_open_new(file, trim(filename), status)
+  if (status /= 0) error stop 'Cannot create output file '//trim(filename)
   if (trim(par%grid_type) == 'amr') then
      allocate(Tleaf(ncell_tot), Aleaf(ncell_tot), leafxyz(ncell_tot,3))
      do ic = 1, ncell_tot
@@ -353,8 +363,13 @@ contains
   else
      allocate(Tmap(nx,ny,nz), Amap(nx,ny,nz))
      do ic = 1, ncell_tot
-        call car_ijk(grid, ic, i, j, k)
-        Tmap(i,j,k) = cell_T(ic);  Amap(i,j,k) = cell_A(ic)
+        if (any(reflected_axis)) then
+           q = stored_ijk(ic)
+           i=q(1); j=q(2); k=q(3)
+        else
+           call car_ijk(grid, ic, i, j, k)
+        endif
+        Tmap(i,j,k) = cell_T(ic);  Amap(i,j,k) = cell_A(ic)/cell_images(ic)
      enddo
      call io_append_image(file, Tmap, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Tdust','equilibrium dust temperature [K] (B&W 2001)',status)

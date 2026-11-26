@@ -1,4 +1,5 @@
 module allsky_mod
+  use reflection_mod, only: cartesian_extinction
 !--- HEALPix all-sky map for an interior observer (MoCafe v2.00): the Milky-Way
 !--- case, where the observer sits inside the dusty medium and sees light
 !--- arriving from every direction.  Instead of a tangent-plane image, each
@@ -15,6 +16,7 @@ module allsky_mod
   use healpix, only : nside2npix, vec2pix, pix2vec
   implicit none
   private
+  public :: raytrace_tau_segment
   public :: allsky_on, setup_allsky, allsky_peel, allsky_reduce, allsky_write
 
   logical :: allsky_on = .false.
@@ -36,7 +38,7 @@ contains
   if (npix <= 0) then
      if (mpar%p_rank == 0) write(*,'(a,i0,a)') &
         'ERROR: par%allsky_nside = ', nside, ' is not a valid HEALPix nside (power of 2).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   obsx = par%allsky_x;  obsy = par%allsky_y;  obsz = par%allsky_z
   steradian_pix = fourpi/dble(npix)      ! HEALPix: equal-area pixels
@@ -152,7 +154,7 @@ contains
      idx = minloc([tx,ty,tz], dim=1)
      if (idx == 1) then; tnext = tx; else if (idx == 2) then; tnext = ty; else; tnext = tz; endif
      step = min(tnext, seg) - d
-     if (step > 0.0_wp) tau = tau + step*grid%rhokap(icell,jcell,kcell)
+     if (step > 0.0_wp) tau = tau + step*cartesian_extinction(grid,icell,jcell,kcell)
      if (tnext >= seg) exit
      d = tnext
      if (idx == 1) then; icell = icell+istep; tx = tx+delx
@@ -177,7 +179,7 @@ contains
   use iofile_mod
   implicit none
   type(io_file_type) :: file
-  character(len=192) :: filename
+  character(len=:), allocatable :: filename
   real(kind=wp), allocatable :: pixdir(:,:)
   real(kind=wp) :: vx, vy, vz
   integer :: status, ip
@@ -194,7 +196,9 @@ contains
 
   status = 0
   filename = trim(get_base_name(par%out_file))//'_allsky'//trim(io_file_extension(par%file_format))
+  status = 0
   call io_open_new(file, trim(filename), status)
+  if (status /= 0) error stop 'Cannot create output file '//trim(filename)
   !--- HEALPix surface-brightness map: AllSky(npix, nlambda), RING ordering.
   call io_append_image(file, sky, status, bitpix=-64)
   call io_put_keyword(file,'EXTNAME','AllSky','HEALPix all-sky intensity (npix,lambda)',status)

@@ -45,35 +45,25 @@ contains
   end subroutine output_reduce
 !--------------------------------------------------------------
   subroutine output_normalize(grid)
+  use sed_mod, only: ext_surface_area
   implicit none
   type(grid_type), intent(inout) :: grid
   !--- local variable
-  real(kind=wp) :: scale_factor, lum_fac
+  real(kind=wp) :: scale_factor, image_luminosity
   integer :: k
 
-  if (par%output_normalization(1:9) == 'intensity') then
-      select case(trim(par%source_geometry))
-      case ('external_sph')
-         lum_fac        = fourpi*par%rmax**2 * pi
-         par%luminosity = lum_fac * par%distance2cm**2
-      case ('external_cyl')
-         lum_fac        = (2.d0*pi*par%rmax**2 + 2.d0*pi*par%rmax*2.d0*par%zmax) * pi
-         par%luminosity = lum_fac * par%distance2cm**2
-      case ('external_rec')
-         lum_fac        = 8.d0* (par%xmax*par%ymax + par%ymax*par%zmax + par%zmax*par%xmax) * pi
-         par%luminosity = lum_fac * par%distance2cm**2
-      case default
-         lum_fac        = 1.d0
-         par%output_normalization = 'luminosity'
-      end select
+  image_luminosity=par%luminosity
+  if (par%output_normalization=='intensity') then
+     select case (par%source_geometry)
+     case ('external_sph','external_sph_radial','external_cyl','external_rec')
+        image_luminosity=pi*ext_surface_area(par%source_geometry(10:12))
+     case default
+        par%output_normalization='luminosity'
+     end select
   endif
-
-  par%nscatt_tot = par%nscatt_tot /par%nphotons
-  do k=1, par%nobs
-     scale_factor   = par%no_photons*observer(k)%steradian_pix * par%distance2cm**2 / par%luminosity
-     !if (par%source_geometry(1:8) == 'external' .and. par%output_normalization(1:9) == 'intensity') then
-     !   scale_factor = scale_factor / lum_fac
-     !endif
+  par%nscatt_tot=par%nscatt_tot/par%nphotons
+  do k=1,par%nobs
+     scale_factor=par%no_photons*observer(k)%steradian_pix*par%distance2cm**2/image_luminosity
 
      if (par%use_tau_list) then
         observer(k)%scatt_agt = observer(k)%scatt_agt / scale_factor

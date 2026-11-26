@@ -4,12 +4,9 @@ module write_mod
   use utility
   use scan_mod, only : scan_na, scan_ng, scan_alist, scan_glist, scan_g0, &
                        scan_nt, scan_tlist, scan_s, scan_taumax_ref
-  use sed_mod,  only : sed_nlam, sed_wave, sed_dwave, sed_lum, sed_cext, &
+  use sed_mod,  only : reported_source_luminosity, sed_nlam, sed_wave, sed_dwave, sed_lum, sed_cext, &
                        sed_albedo, sed_hgg, sed_cext_ref
   implicit none
-  !---- this should be accesible within this module.
-  character(len=128) :: fname_backup
-  private :: fname_backup
   private :: write_output_peeling
   public  :: write_output_car
 contains
@@ -44,8 +41,8 @@ contains
   character(len=*), optional, intent(in) :: suffix
   !--------------------
   type(io_file_type) :: file
-  integer            :: status=0
-  character(len=128) :: filename1, filename_end
+  integer            :: status
+  character(len=:), allocatable :: filename1, filename_end
   real(real64)       :: min_value, min_value_tmp
   character(len=8)   :: ext
 
@@ -81,7 +78,9 @@ contains
   endif
 
   !--- open output file for peel-off.
+  status = 0
   call io_open_new(file,trim(filename1),status)
+  if (status /= 0) error stop 'Cannot create output file '//trim(filename1)
 
   !--- write scattered data
   if (par%use_tau_list .and. par%use_ag_list) then
@@ -181,7 +180,9 @@ contains
         if (min_value < tiny(1.0_real32)) par%out_bitpix = -64
      endif
 
+     status = 0
      call io_open_new(file,trim(filename1),status)
+     if (status /= 0) error stop 'Cannot create output file '//trim(filename1)
 
      !--- write Stokes I, Q, U, V data
      call io_append_image(file,obs%I,status,bitpix=par%out_bitpix)
@@ -208,7 +209,7 @@ contains
      real(real64)        :: cd1_1, cd1_2, cd2_1, cd2_2
      real(real64)        :: crpix1, crpix2, crval1, crval2
      integer             :: equinox = 2000
-     integer             :: status=0
+     integer             :: status
      cd1_1  = par%dxim
      cd1_2  = 0.0_wp
      cd2_1  = 0.0_wp
@@ -217,6 +218,7 @@ contains
      crpix2 = (par%nyim+1)/2.0_wp
      crval1 = 0.0_wp
      crval2 = 0.0_wp
+     status = 0
      call io_put_keyword(file,'EQUINOX',equinox,   'Equinox of Ref. Coord.' ,status)
      call io_put_keyword(file,'CD1_1'  ,cd1_1  ,   'Degree / Pixel',status)
      call io_put_keyword(file,'CD2_1'  ,cd2_1  ,   'Degree / Pixel',status)
@@ -243,7 +245,7 @@ contains
      call io_put_keyword(file,'obsz',     obs%z,     'Observer Z coordinate',status)
      call io_put_keyword(file,'taumax',   par%taumax, 'tau_max (z-direction)', status)
      call io_put_keyword(file,'tauhomo',  par%tauhomo,'tau_homo (z-direction)',status)
-     call io_put_keyword(file,'TOT_LUM',  par%luminosity, 'TOTAL luminosity' ,status)
+     call io_put_keyword(file,'TOT_LUM',  reported_source_luminosity(), 'TOTAL luminosity' ,status)
      call io_put_keyword(file,'src_geom', trim(par%source_geometry),'source geometry',status)
      call io_put_keyword(file,'SB_value', 'luminosity/(distance*dist_cm)^2/sr', 'surface brightness value',status)
      call io_put_keyword(file,'SB_unit',  'luminosity unit/distance unit^2/sr', 'surface brightness unit' ,status)

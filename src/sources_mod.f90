@@ -7,9 +7,10 @@ module sources_mod
 !--- different spatial distributions.  When par%nsource == 1 this reduces to
 !--- the single-source SED path (sed_mod) and is not activated.
   use define
+  use reflection_mod, only: mirror_point,point_images
   use random,  only : rand_number, rand_gauss, &
                       rand_zexp, rand_sech2, rand_r1exp
-  use sed_mod, only : sed_nlam, sed_edge, sed_bin_of, sed_sext_at, sed_albedo_at, sed_hgg_at, &
+  use sed_mod, only : sed_nlam, sed_lum, sed_edge, sed_bin_of, sed_sext_at, sed_albedo_at, sed_hgg_at, &
                       read_spectrum_file, convert_spectrum_units, cdf_search
   use spectrum_sampler_mod, only : spectrum_sampler_type, tabulated_spectrum_sampler, &
                       planck_spectrum_sampler, sample_wavelength, band_luminosity_fraction
@@ -21,7 +22,7 @@ module sources_mod
   logical :: use_sources = .false.
   integer :: nsrc = 0
   real(kind=wp), allocatable :: src_lum_cdf(:)          ! (nsrc) cumulative luminosity, normalized
-  type(spectrum_sampler_type), allocatable :: src_spectrum(:)  ! (nsrc) continuous wavelength sampler
+  type(spectrum_sampler_type), allocatable, protected, public :: src_spectrum(:)  ! (nsrc) continuous wavelength sampler
   real(kind=wp), allocatable :: src_lumfrac(:,:)        ! (nlam, nsrc) luminosity fraction per bin (for output)
   real(kind=wp), allocatable :: src_Lpacket(:)          ! (nsrc) energy per packet for this source
 
@@ -37,7 +38,8 @@ contains
   logical, allocatable :: derived(:)
 
   nsrc = par%nsource
-  if (nsrc <= 1) then
+  if (nsrc > MAX_SRC) error stop 'nsource exceeds the source array capacity'
+  if (.not.listed_sources()) then
      use_sources = .false.;  return
   endif
 
@@ -84,11 +86,11 @@ contains
      else
         if (mpar%p_rank == 0) write(*,'(a,i0,a)') &
            'ERROR: source ', is, ' needs src_tstar or src_spectrum.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (.not. ok) then
         if (mpar%p_rank == 0) write(*,'(a,i0,a)') 'ERROR: source ', is, ' has zero luminosity on the grid.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      lnorm = src_spectrum(is)%total
 
@@ -108,7 +110,7 @@ contains
         else
            if (mpar%p_rank == 0) write(*,'(a,i0,a)') 'ERROR: source ', is, &
               ': set src_lum for Planck/shape components when mixing with absolute file spectra.'
-           call MPI_FINALIZE(ierr);  stop
+           call MPI_FINALIZE(ierr);  stop 1
         endif
      endif
 
@@ -117,7 +119,12 @@ contains
         src_lumfrac(il,is) = band_luminosity_fraction(src_spectrum(is), sed_edge(il), sed_edge(il+1))
      enddo
   enddo
+  do is=1,nsrc
+     if (is_point_source(par%src_geometry(is),.true.)) &
+        lum(is)=lum(is)*point_images(par%src_x(is),par%src_y(is),par%src_z(is))
+  enddo
   lsum = sum(lum)
+  sed_lum = matmul(src_lumfrac,lum/lsum)
   par%luminosity = lsum          ! total luminosity is the sum of components
 
   !--- luminosity CDF over sources and packet energy for each source.  Each source
@@ -161,7 +168,7 @@ contains
   if (par%use_stokes) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: monochromatic multiple internal sources (nsource>1) do not support par%use_stokes.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   allocate(src_lum_cdf(nsrc), src_Lpacket(nsrc), lum(nsrc))
@@ -175,11 +182,15 @@ contains
         lum(is) = par%luminosity/dble(nsrc)
      endif
   enddo
+  do is=1,nsrc
+     if (is_point_source(par%src_geometry(is),.true.)) &
+        lum(is)=lum(is)*point_images(par%src_x(is),par%src_y(is),par%src_z(is))
+  enddo
   lsum = sum(lum)
   if (.not. (lsum > 0.0_wp)) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: monochromatic multiple internal sources have zero total luminosity.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   par%luminosity = lsum          ! total luminosity is the sum of components
 
@@ -215,7 +226,8 @@ contains
   type(grid_type),   intent(in)  :: grid
   type(photon_type), intent(inout) :: photon
   real(kind=wp) :: u, sint, cost, phi, rp, rs_max, tanp, bx, by, bz
-  integer :: is, lo, hi, mid
+  integer :: is
+  integer :: lo, hi, mid
 
   !--- select source by luminosity CDF.
   u = rand_number()
@@ -229,27 +241,36 @@ contains
   !--- position from this source's geometry.
   select case (trim(par%src_geometry(is)))
   case ('uniform')
-     rp   = rand_number()**(1.0_wp/3.0_wp) * par%rmax
-     cost = 2.0_wp*rand_number()-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)
-     phi  = twopi*rand_number()
-     photon%x = rp*sint*cos(phi);  photon%y = rp*sint*sin(phi);  photon%z = rp*cost
+     if (par%rmax>0) then
+        rp   = rand_number()**(1.0_wp/3.0_wp) * par%rmax
+        cost = 2.0_wp*rand_number()-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)
+        phi  = twopi*rand_number()
+        photon%x = rp*sint*cos(phi);  photon%y = rp*sint*sin(phi);  photon%z = rp*cost
+     else
+        photon%x=grid%xmin+grid%xrange*rand_number()
+        photon%y=grid%ymin+grid%yrange*rand_number()
+        photon%z=grid%zmin+grid%zrange*rand_number()
+     endif
   case ('gaussian')
      photon%x = grid%xrange*rand_number()+grid%xmin
      photon%y = grid%yrange*rand_number()+grid%ymin
-     photon%z = par%src_zscale(is)/sqrt(2.0_wp)*rand_gauss()
+     do
+        photon%z = par%src_zscale(is)/sqrt(2.0_wp)*rand_gauss()
+        if (abs(photon%z)<=grid%zmax) exit
+     enddo
   case ('exponential', 'sech', 'exp_spiral')
      !--- radially exponential disk (r ~ r*exp(-r/rscale)); vertically
      !--- exponential ('exponential') or sech^2 ('sech'); 'exp_spiral' adds
      !--- log-spiral arms by rejection.  Falls back to a plane-uniform disk when
      !--- src_rscale is not set (backward compatible).
      if (par%src_rscale(is) > 0.0_wp) then
-        if (trim(par%src_geometry(is)) == 'exp_spiral' .and. par%spiral_m > 0) then
+        if (trim(par%src_geometry(is)) == 'exp_spiral' .and. par%spiral_m > 0 .and. par%spiral_amp /= 0) then
            tanp = tan(par%spiral_pitch*pi/180.0_wp)
            do
               rp  = par%src_rscale(is) * rand_r1exp(par%rmax/par%src_rscale(is))
               phi = twopi*rand_number()
               if (rp <= 0.0_wp) cycle
-              if ((1.0_wp+par%spiral_amp)*rand_number() <= &
+              if ((1.0_wp+abs(par%spiral_amp))*rand_number() <= &
                   1.0_wp + par%spiral_amp*sin(par%spiral_m*(log(rp)/tanp - phi))) exit
            enddo
         else
@@ -303,11 +324,15 @@ contains
      enddo
   case default   ! 'point'
      photon%x = par%src_x(is);  photon%y = par%src_y(is);  photon%z = par%src_z(is)
+     call mirror_point(photon%x,photon%y,photon%z)
   end select
 
   photon%icell = floor((photon%x-grid%xmin)/grid%dx)+1
+  if (photon%x == grid%xmax) photon%icell=grid%nx
   photon%jcell = floor((photon%y-grid%ymin)/grid%dy)+1
+  if (photon%y == grid%ymax) photon%jcell=grid%ny
   photon%kcell = floor((photon%z-grid%zmin)/grid%dz)+1
+  if (photon%z == grid%zmax) photon%kcell=grid%nz
 
   !--- isotropic direction.
   cost = 2.0_wp*rand_number()-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)
@@ -356,23 +381,32 @@ contains
   !--- 'point' has no draw, the others keep Mersenne Twister sampling).
   select case (trim(par%src_geometry(is)))
   case ('uniform')
-     rp   = rand_number()**(1.0_wp/3.0_wp) * par%rmax
-     cost = 2.0_wp*rand_number()-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)
-     phi  = twopi*rand_number()
-     photon%x = rp*sint*cos(phi);  photon%y = rp*sint*sin(phi);  photon%z = rp*cost
+     if (par%rmax>0) then
+        rp   = rand_number()**(1.0_wp/3.0_wp) * par%rmax
+        cost = 2.0_wp*rand_number()-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)
+        phi  = twopi*rand_number()
+        photon%x = rp*sint*cos(phi);  photon%y = rp*sint*sin(phi);  photon%z = rp*cost
+     else
+        photon%x=grid%xmin+grid%xrange*rand_number()
+        photon%y=grid%ymin+grid%yrange*rand_number()
+        photon%z=grid%zmin+grid%zrange*rand_number()
+     endif
   case ('gaussian')
      photon%x = grid%xrange*rand_number()+grid%xmin
      photon%y = grid%yrange*rand_number()+grid%ymin
-     photon%z = par%src_zscale(is)/sqrt(2.0_wp)*rand_gauss()
+     do
+        photon%z = par%src_zscale(is)/sqrt(2.0_wp)*rand_gauss()
+        if (abs(photon%z)<=grid%zmax) exit
+     enddo
   case ('exponential', 'sech', 'exp_spiral')
      if (par%src_rscale(is) > 0.0_wp) then
-        if (trim(par%src_geometry(is)) == 'exp_spiral' .and. par%spiral_m > 0) then
+        if (trim(par%src_geometry(is)) == 'exp_spiral' .and. par%spiral_m > 0 .and. par%spiral_amp /= 0) then
            tanp = tan(par%spiral_pitch*pi/180.0_wp)
            do
               rp  = par%src_rscale(is) * rand_r1exp(par%rmax/par%src_rscale(is))
               phi = twopi*rand_number()
               if (rp <= 0.0_wp) cycle
-              if ((1.0_wp+par%spiral_amp)*rand_number() <= &
+              if ((1.0_wp+abs(par%spiral_amp))*rand_number() <= &
                   1.0_wp + par%spiral_amp*sin(par%spiral_m*(log(rp)/tanp - phi))) exit
            enddo
         else
@@ -420,11 +454,15 @@ contains
      enddo
   case default   ! 'point'
      photon%x = par%src_x(is);  photon%y = par%src_y(is);  photon%z = par%src_z(is)
+     call mirror_point(photon%x,photon%y,photon%z)
   end select
 
   photon%icell = floor((photon%x-grid%xmin)/grid%dx)+1
+  if (photon%x == grid%xmax) photon%icell=grid%nx
   photon%jcell = floor((photon%y-grid%ymin)/grid%dy)+1
+  if (photon%y == grid%ymax) photon%jcell=grid%ny
   photon%kcell = floor((photon%z-grid%zmin)/grid%dz)+1
+  if (photon%z == grid%zmax) photon%kcell=grid%nz
 
   !--- isotropic direction from the quasi-random dimensions 4 (mu) and 5 (phi).
   cost = 2.0_wp*uq(4)-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)

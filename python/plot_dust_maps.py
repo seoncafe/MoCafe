@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 
 import mocafe_io as mio
 
-AX = {"x": 0, "y": 1, "z": 2}
+AX = {"x": 2, "y": 1, "z": 0}
 
 
 def resolve(run):
@@ -65,9 +65,8 @@ def main():
             d = dat.T
             if logscale:
                 pos = d[d > 0]
-                vmin = pos.min() if pos.size else 1e-30
-                im = ax.imshow(np.where(d > 0, d, np.nan), origin="lower",
-                               cmap=cmap, norm=matplotlib.colors.LogNorm(vmin=vmin, vmax=d.max()))
+                norm = matplotlib.colors.LogNorm(vmin=pos.min(), vmax=pos.max()) if pos.size else matplotlib.colors.Normalize(0, 1)
+                im = ax.imshow(np.where(d > 0, d, np.nan), origin="lower", cmap=cmap, norm=norm)
             else:
                 im = ax.imshow(d, origin="lower", cmap=cmap)
             ax.set_title(name)
@@ -79,13 +78,19 @@ def main():
         if xyz is None:
             raise SystemExit("AMR maps need a LeafXYZ table")
         xyz = np.asarray(xyz)
+        if T.ndim != 1 or P.shape != T.shape or xyz.shape != (3, T.size):
+            raise SystemExit("AMR dust maps require matching leaf arrays and LeafXYZ with shape (3,nleaf)")
         for ax, val, name, cmap, logscale in (
             (axes[0], T, r"$T_{\rm dust}\ [{\rm K}]$", "inferno", False),
             (axes[1], P, plabel + r"$\ [{\rm erg\,s^{-1}}]$", "viridis", True),
         ):
             c = val
-            norm = matplotlib.colors.LogNorm(vmin=c[c > 0].min(), vmax=c.max()) if logscale else None
-            sc = ax.scatter(xyz[:, 0], xyz[:, 1], c=c, s=6, cmap=cmap, norm=norm)
+            pos = c[c > 0]
+            norm = None
+            if logscale:
+                norm = (matplotlib.colors.LogNorm(vmin=pos.min(), vmax=pos.max())
+                        if pos.size else matplotlib.colors.Normalize(0, 1))
+            sc = ax.scatter(xyz[0], xyz[1], c=c, s=6, cmap=cmap, norm=norm)
             ax.set_title(name); ax.set_xlabel("x"); ax.set_ylabel("y"); ax.set_aspect("equal")
             fig.colorbar(sc, ax=ax, fraction=0.046, pad=0.04)
         fig.suptitle(f"{os.path.basename(path)}  (AMR leaves)")

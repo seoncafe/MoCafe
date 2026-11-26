@@ -23,12 +23,39 @@ module read_generic_amr_mod
   use define
   use iofile_mod
   use, intrinsic :: iso_fortran_env, only: int32
+  use utility, only: read_record
   implicit none
   private
 
-  public :: generic_amr_read
+  public :: generic_amr_read, amr_box_length
 
 contains
+
+  real(wp) function amr_box_length(filename) result(length)
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    character(*),intent(in) :: filename
+    character(:),allocatable :: resolved
+    type(io_file_type) :: file
+    integer :: status,unit,nleaf
+    resolved=io_resolve_filename(filename)
+    status=0
+    if(is_binary_amr_file(resolved)) then
+       call io_open_old(file,resolved,status)
+       if(status/=0) error stop 'Cannot open AMR mesh '//resolved
+       call io_move_to_next_section(file,status)
+       if(status/=0) error stop 'Missing AMR mesh table'
+       call io_get_keyword(file,'BOXLEN',length,status)
+       if(status/=0) error stop 'Cannot read AMR BOXLEN'
+       call io_close(file,status)
+    else
+       open(newunit=unit,file=resolved,status='old',action='read',iostat=status)
+       if(status/=0) error stop 'Cannot open AMR mesh '//resolved
+       read(unit,*,iostat=status) nleaf,length
+       close(unit)
+    endif
+    if(status/=0) error stop 'Cannot read AMR box length'
+    if(.not.ieee_is_finite(length).or.length<=0) error stop 'Invalid AMR box length'
+  end function
 
   subroutine generic_amr_read(filename, xleaf, yleaf, zleaf, leaf_level, &
       nH_cgs, nleaf, boxlen_phys, metallicity, xHI, ndust, &
@@ -42,10 +69,13 @@ contains
     real(wp), allocatable, intent(out), optional :: metallicity(:), xHI(:), ndust(:)
     real(wp),              intent(out), optional :: origin_x, origin_y, origin_z
 
-    real(wp) :: x, y, z, nH, t6, t7, t8, t9, bl
+    real(wp) :: x, y, z, nH, bl
     integer  :: lv, n, unit, ios
     character(len=:), allocatable :: resolved
 
+    character(:), allocatable :: record
+    character(256) :: message
+    integer :: first
     resolved = io_resolve_filename(filename)
 
     if (is_binary_amr_file(resolved)) then
@@ -59,19 +89,25 @@ contains
     open(newunit=unit, file=resolved, status='old', action='read', iostat=ios)
     if (ios /= 0) then
       write(6,'(a,a)') 'generic_amr_read: cannot open file: ', resolved
-      stop 'generic_amr_read: cannot open file'
+      error stop 'generic_amr_read: cannot open file'
     end if
-    read(unit, *) n, bl
+    read(unit, *,iostat=ios) n, bl
+    if(ios/=0) error stop 'Invalid AMR text header'
+    if(n<1.or.bl<=0) error stop 'Invalid AMR leaf count or box length'
     nleaf       = n
     boxlen_phys = bl
     allocate(xleaf(n), yleaf(n), zleaf(n), leaf_level(n), nH_cgs(n))
     do n = 1, nleaf
       ! tolerate a 5-column (dust) or legacy 9-column row; extra cols ignored.
-      read(unit, *, iostat=ios) x, y, z, lv, nH, t6, t7, t8, t9
-      if (ios /= 0) then
-        read(unit, *, iostat=ios) x, y, z, lv, nH
-        if (ios /= 0) exit
-      end if
+      do
+        call read_record(unit,record,ios,message)
+        if (ios/=0) error stop 'Missing AMR leaf record'
+        first=verify(record,' '//achar(9))
+        if (first==0) cycle
+        if (scan(record(first:first),'#!')==0) exit
+      enddo
+      read(record,*,iostat=ios) x,y,z,lv,nH
+      if (ios/=0) error stop 'Invalid AMR leaf record'
       xleaf(n) = x;  yleaf(n) = y;  zleaf(n) = z
       leaf_level(n) = lv;  nH_cgs(n) = nH
     end do
@@ -101,15 +137,15 @@ contains
 
     status = 0
     call io_open_old(iofh, trim(filename), status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot open file'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot open file'
     call io_move_to_next_section(iofh, status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot move to binary table HDU'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot move to binary table HDU'
 
     call io_get_keyword(iofh, 'NAXIS2', nleaf_i4, status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot read NAXIS2'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot read NAXIS2'
     boxlen_phys = 0.0_wp
     call io_get_keyword(iofh, 'BOXLEN', boxlen_phys, status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot read BOXLEN'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot read BOXLEN'
 
     origin_x = -0.5_wp * boxlen_phys;  origin_y = origin_x;  origin_z = origin_x
     status_ox = 0;  status_oy = 0;  status_oz = 0
@@ -120,6 +156,7 @@ contains
     if (status_oy /= 0) origin_y = -0.5_wp * boxlen_phys
     if (status_oz /= 0) origin_z = -0.5_wp * boxlen_phys
 
+    if(nleaf_i4<=0) error stop 'Invalid AMR leaf count'
     nleaf = int(nleaf_i4)
     allocate(xleaf(nleaf), yleaf(nleaf), zleaf(nleaf), leaf_level(nleaf), nH_cgs(nleaf))
 
@@ -175,7 +212,7 @@ contains
       if (status /= 0) then
         write(6,'(3a,i0)') 'generic_amr_read: missing mandatory column {', &
              trim(names), '} and index fallback ', idx_fallback
-        stop 'generic_amr_read: missing mandatory column'
+        error stop 'generic_amr_read: missing mandatory column'
       end if
     end if
   end subroutine read_real_col
@@ -195,7 +232,7 @@ contains
     call io_read_table_column(iofh, colnum, tmp, status)
     if (status /= 0) then
       write(6,'(3a)') 'generic_amr_read: cannot read mandatory column ', trim(name), '.'
-      stop 'generic_amr_read: missing level column'
+      error stop 'generic_amr_read: missing level column'
     end if
     arr(:) = int(tmp(:))
     deallocate(tmp)

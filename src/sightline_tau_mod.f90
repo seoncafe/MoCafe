@@ -6,7 +6,9 @@ module sightline_tau_mod
   use utility
   use iofile_mod
   use memory_mod
+  use allsky_mod, only: raytrace_tau_segment
   use raytrace, only : raytrace_to_edge_car
+  use clump_mod, only : active_set_at_point
 contains
   !--------------------------------------------------
   subroutine make_sightline_tau(grid)
@@ -142,7 +144,21 @@ contains
               pobs%jcell >=1 .and. pobs%jcell <= grid%ny .and. &
               pobs%kcell >=1 .and. pobs%kcell <= grid%nz) then
              !--- note that there should be no limitation on tau (tau_huge) in this routine (2020.11.08).
-             call raytrace_to_edge_car(pobs,grid,tau_dust)
+             if(par%grid_type=='amr') then
+                tau_dust=raytrace_tau_segment(pobs%x,pobs%y,pobs%z,pobs%kx,pobs%ky,pobs%kz, &
+                     norm2([grid%xrange,grid%yrange,grid%zrange]),grid)
+             else if(par%grid_type=='clump') then
+                block
+                  integer(int64) :: active(8)
+                  integer :: n_active
+                  call active_set_at_point(pobs%x,pobs%y,pobs%z,active,n_active)
+                  pobs%icell_clump=0
+                  if(n_active>0) pobs%icell_clump=int(active(1))
+                  call raytrace_to_edge(pobs,grid,tau_dust)
+                end block
+             else
+                call raytrace_to_edge_car(pobs,grid,tau_dust)
+             endif
              observer(i)%tau(ix,iy) = tau_dust
           endif
        endif
@@ -177,8 +193,8 @@ contains
   character(len=*), optional, intent(in) :: suffix
   !--------------------
   type(io_file_type) :: file
-  integer            :: status=0
-  character(len=128) :: filename1, filename_end
+  integer            :: status
+  character(len=:), allocatable :: filename1, filename_end
   real(real64)       :: cd1_1, cd1_2, cd2_1, cd2_2
   real(real64)       :: crpix1, crpix2, crval1, crval2
   integer            :: equinox = 2000
@@ -192,7 +208,9 @@ contains
   !--- Initialize output file name.
   filename1 = trim(get_base_name(filename))//'_tau'//trim(filename_end)//trim(io_file_extension(par%file_format))
 
+  status = 0
   call io_open_new(file,trim(filename1),status)
+  if (status /= 0) error stop 'Cannot create output file '//trim(filename1)
 
   !--- write Images for dust optical depth
   call io_append_image(file,obs%tau,status,bitpix=par%out_bitpix)

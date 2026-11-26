@@ -1,4 +1,5 @@
 module dust_model_mod
+   use sed_paths, only: SED_PATHLEN
    ! Derived types for the model-agnostic dust thermal-emission library.
    !
    ! A dust *model* (DL07, astrodust/HD23, Zubko/ZDA, or a file-defined model)
@@ -100,7 +101,7 @@ module dust_model_mod
       ! path is relative to the sed/ directory and a host is free to change
       ! directory once the model is built.  kext_n = 0 means no table was
       ! loaded and dust_extinction has nothing to return.
-      character(len=512)    :: kext_path = ''
+      character(len=SED_PATHLEN) :: kext_path = ''
       integer               :: kext_n    = 0
       real(wp), allocatable :: kext_lam(:)                ! (kext_n) [um] ascending
       real(wp), allocatable :: kext_Cext(:), kext_Cabs(:) ! (kext_n) [cm^2/H]

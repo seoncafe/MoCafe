@@ -1,4 +1,5 @@
 module q_component_mod
+   use sed_paths, only: SED_PATHLEN
    ! Reads a stored (lambda, a_eff) cross-section table of ONE grain
    ! population -- the DL07 and Zubko counterpart of the astrodust Q table
    ! that q_table.f90 reads.  sed/calc_qtable.x writes them into
@@ -58,7 +59,8 @@ contains
       ! variable it has set.
       real(wp), optional,    intent(inout) :: rho
 
-      character(len=512) :: read_path, line
+      character(len=SED_PATHLEN) :: read_path
+      character(len=512) :: line
       logical  :: gz
       integer  :: u, ios, i, jw, ja, ncol
       real(wp) :: l, a, Qe, Qa, Qs, alb, g
@@ -146,8 +148,8 @@ contains
       ! Collision-free decompression target: TMPDIR (else /tmp) plus the
       ! process id, so concurrent MPI ranks never share the scratch name and a
       ! read-only launch directory is never written.
-      character(len=512) :: p
-      character(len=512) :: tmpdir
+      character(len=SED_PATHLEN) :: p
+      character(len=SED_PATHLEN) :: tmpdir
       character(len=32)  :: pidstr
       integer :: stat
       call get_environment_variable('TMPDIR', tmpdir, status=stat)

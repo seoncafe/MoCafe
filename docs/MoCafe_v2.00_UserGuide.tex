@@ -239,11 +239,24 @@ xmax, ymax, zmax   & 1.0    & Half-sizes of the box (grid spans $[-\max,\max]$)\
 rmax               & -999   & If $>0$ and not a cylinder, forces a cube of side $r_{\max}$ (sphere)\\
 nr                 & -999   & If $>1$, sets nx=ny=nz=nr\\
 geometry           & '\,'   & '', 'sphere', 'cylinder', or 'Plummer' (auto-set from source)\\
-xyz\_symmetry      & .false.& Exploit octant symmetry (disabled if any $n=1$)\\
-z\_symmetry        & .false.& Exploit reflection about $z=0$\\
+xyz\_symmetry      & .false.& Fundamental Cartesian domain in the positive octant\\
+z\_symmetry        & .false.& Fundamental Cartesian domain on the positive-$z$ side\\
 xy\_periodic       & .false.& Periodic in $x,y$\\
 \bottomrule
 \end{longtable}
+
+Under either reflection option, the cell counts and cell output arrays
+describe the fundamental domain. An odd count on a reflected axis includes
+the whole cell centered on its symmetry plane. Rays, including observer rays,
+traverse the reconstructed full domain. The point-source list holds only
+sources within the fundamental domain. The specified luminosity applies to
+one physical source and each distinct mirror partner. A source on a reflecting
+plane contributes once across that plane. Packet, image, and radiation-field
+normalizations use the total luminosity of the physical model.
+\pp{taumax} is the polar optical depth from the midplane to the outer face.
+A spiral disk source or a cylinder density with spiral modulation requires
+the full $x,y$ grid. The xy-periodic option cannot be combined with xyz
+reflection. AMR requires open boundaries.
 
 \subsection{Grid type and media}
 \begin{longtable}{P D X}
@@ -259,6 +272,10 @@ clump\_f\_cov / \_f\_vol / \_N\_clumps & -1 & Clump count specification\\
 clump\_tau0 / \_ndust / \_nH & -1 & Opacity specification for each clump\\
 \bottomrule
 \end{longtable}
+The AMR mesh sets the transport box. A uniform source with no positive
+radius fills that box. With the radius unset the observer's automatic
+field of view uses the box.
+
 The clumpy and AMR media are documented in \file{docs/MoCafe\_clump.pdf} and
 \file{docs/MoCafe\_amr.pdf}.  The full dust-emission suite runs on both the
 Cartesian grid and the AMR octree (\S\ref{sec:amremission}); the clumpy medium
@@ -372,7 +389,7 @@ Up to \code{MAX\_OBSERVERS = 181} observers per run.  Angle conventions are in
 \textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
 \midrule \endhead
 file\_format       & 'hdf5' & 'hdf5' or 'fits'; authoritative for the container\\
-out\_file          & '\,'   & Output base name (from the input name if empty)\\
+out\_file          & '\,'   & Output file, optionally with an existing directory\\
 out\_bitpix        & -32    & FITS bitpix ($-32$ float32, $-64$ float64)\\
 save\_direc0       & .false.& Also write the unattenuated direct image\\
 sightline\_tau     & .false.& Also write a sight-line optical-depth map for each pixel\\
@@ -765,6 +782,15 @@ Cartesian sphere.
 %=============================================================================
 \section{Output Products}
 %=============================================================================
+The input contains one \code{\&parameters} namelist. Only whitespace
+and comments may follow its closing slash. Character values that exceed the
+receiving key's length stop the run. A value must leave room in its key. A path value can use up to
+1023 characters.
+If \pp{out\_file} is blank, the input file name supplies the stem and products
+go in the launch directory. An explicit path places the observer and derived
+products together in its existing directory. Relative paths are interpreted
+from the launch directory.
+
 \pp{file\_format} is authoritative: if \pp{out\_file}'s extension disagrees,
 MoCafe rewrites it (with a warning) so that the main file and all derived files
 share one container.  HDF5 mirrors the FITS HDU layout (each image HDU becomes

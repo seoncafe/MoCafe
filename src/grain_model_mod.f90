@@ -108,7 +108,7 @@ contains
         if (kext_named) write(*,'(3a)') &
            '       par%sed_kext = ''', trim(par%sed_kext), ''' must be readable.'
      endif
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   grain_model_ready = .true.
@@ -147,7 +147,7 @@ contains
   if (n < 2) then
      if (mpar%p_rank == 0) write(*,'(a,i0,a)') &
         'ERROR: the dust model has ', n, ' wavelength points; at least 2 are needed.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   allocate(lam(n), alb(n), cosg(n), cext(n), cabs(n), csca(n))
@@ -171,7 +171,7 @@ contains
            '       the ''', trim(par%dust_model), &
            ''' model carries no scattering asymmetry <cos>; give par%kext_file a table that has one.'
      endif
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- Every model SEDust builds carries scattering optics, so a C_sca that
@@ -185,7 +185,7 @@ contains
         ''' model returned no scattering at any wavelength;'
      if (mpar%p_rank == 0) write(*,'(a)') &
         '       check the par%sed_* optics paths.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   do il = 1, n

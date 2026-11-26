@@ -1,4 +1,5 @@
 module cellinfo_mod
+  use reflection_mod, only: cartesian_extinction
 !--- Grid-agnostic cell accessors (MoCafe v2.00) so the dust-emission stages
 !--- (J_lambda tally, dust emission, B&W, MRW, all-sky) treat the Cartesian
 !--- grid and the AMR octree the same way.  A "cell" is addressed by a linear
@@ -43,7 +44,7 @@ contains
      rhk = amr_grid%rhokap(ic)
   else
      call car_ijk(grid, ic, i, j, k)
-     rhk = grid%rhokap(i,j,k)
+     rhk = cartesian_extinction(grid,i,j,k)
   endif
   end function cell_rhokap
 

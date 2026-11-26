@@ -123,7 +123,6 @@ public
 ! opacity             - opacity per unit length
   type grid_type
      integer :: nx,ny,nz
-     integer :: i0 = 0, j0 = 0, k0 = 0
      real(kind=wp) :: rmax
      real(kind=wp) :: xmin,xmax,xrange
      real(kind=wp) :: ymin,ymax,yrange
@@ -186,8 +185,11 @@ public
      real(kind=wp) :: distance2cm          = kpc2cm
      character(len=128) :: distance_unit   = 'kpc'
      character(len=128) :: source_geometry = 'point'
-     character(len=128) :: base_name       = ''
-     character(len=128) :: out_file        = ''
+     !--- Output names: 1024 characters, the longest file name CFITSIO accepts
+     !--- (FLEN_FILENAME-1). read_input stops when a given or composed name does
+     !--- not fit; the names derived from them in the writers are not limited.
+     character(len=1024) :: base_name      = ''
+     character(len=1024) :: out_file       = ''
      integer            :: out_bitpix      = -32
      logical            :: out_bitpix_force = .false.   ! .true. = keep out_bitpix, skip the float32->float64 auto-promote
      character(len=8)   :: file_format     = 'hdf5'
@@ -211,7 +213,7 @@ public
      real(kind=wp) :: albedo        = 0.3253
      real(kind=wp) :: cext_dust     = 1.6059e-21
      logical       :: use_stokes    = .true.
-     character(len=128) :: scatt_mat_file = ''
+     character(len=1024) :: scatt_mat_file = ''
      !--- (albedo, asymmetry-factor) scan: one run, many (a,g).  See Seon 2010, PKAS, 25, 177.
      !--- When use_ag_list = .true., par%hgg is the simulated g0; the scattered image
      !--- becomes a 4-D array scatt(x,y,albedo_list,hgg_list).  Empty (NaN) lists are
@@ -236,8 +238,8 @@ public
      real(kind=wp)      :: lambda_min      = 0.0912_wp
      real(kind=wp)      :: lambda_max      = 2000.0_wp
      real(kind=wp)      :: lambda_ref      = 0.55_wp
-     character(len=128) :: kext_file       = ''
-     character(len=128) :: source_spectrum = ''
+     character(len=1024) :: kext_file       = ''
+     character(len=1024) :: source_spectrum = ''
      real(kind=wp)      :: tstar           = -999.0_wp
      !--- par%spectrum_type sets the COLUMN UNITS of every source spectrum file
      !--- (par%source_spectrum, par%src_spectrum(:)):
@@ -256,7 +258,7 @@ public
      !--- J_lambda [erg/s/cm^2/sr/um] etc.) if nonblank, else a Planck function at
      !--- ext_tstar (K) if > 0, else the global source spectrum
      !--- (par%source_spectrum / par%tstar).
-     character(len=128) :: ext_spectrum  = ''
+     character(len=1024) :: ext_spectrum  = ''
      real(kind=wp)      :: ext_tstar     = -999.0_wp
      !--- band-integrated mean intensity J [erg/s/cm^2/sr] of the external field.
      !--- Sets the scale of a shape spectrum; rescales an absolute (physical-type)
@@ -323,7 +325,7 @@ public
      !--- emission-solve wall time for astrodust and moves the emitted SED by
      !--- 0.02% (median over the bins above a tenth of the peak), so a run that
      !--- transports nothing below the Lyman limit should not ask for it.
-     character(len=256) :: sed_datadir      = ''
+     character(len=1024) :: sed_datadir      = ''
      integer            :: sed_NT           = 200
      real(kind=wp)      :: sed_Tlo          = 2.7_wp
      real(kind=wp)      :: sed_Thi          = 5.0e3_wp
@@ -343,7 +345,7 @@ public
      !--- -- the run stops if it cannot be read -- and it must have been computed
      !--- from the same model and size distribution the emission uses, which is
      !--- what SEDust's calc_kext.x writes.
-     character(len=256) :: sed_kext         = ''
+     character(len=1024) :: sed_kext         = ''
      !--- Lucy iteration for dust self-absorption (Stage 3 follow-up #1).
      !--- dust_niter = max iterations (1 = non-iterative); dust_nphotons =
      !--- dust-emission photons per iteration; dust_tol = relative-change
@@ -373,7 +375,7 @@ public
      integer            :: nsource                 = 1
      character(len=16)  :: src_geometry(MAX_SRC)   = 'point'
      real(kind=wp)      :: src_tstar(MAX_SRC)      = -999.0_wp
-     character(len=128) :: src_spectrum(MAX_SRC)   = ''
+     character(len=1024) :: src_spectrum(MAX_SRC)   = ''
      real(kind=wp)      :: src_lum(MAX_SRC)        = -999.0_wp
      real(kind=wp)      :: src_x(MAX_SRC)          = 0.0_wp
      real(kind=wp)      :: src_y(MAX_SRC)          = 0.0_wp
@@ -431,7 +433,7 @@ public
      !--- (nH*cext_dust*DGR), 'from_file' (ndust column), or 'laursen09'
      !--- ((Z/Z_ref)*(nHI+f_ion*nHII), requires an xHI column).
      character(len=32)  :: amr_type   = 'generic'
-     character(len=128) :: amr_file   = ''
+     character(len=1024) :: amr_file   = ''
      character(len=32)  :: dust_density_law = 'global_dgr'
      real(kind=wp)      :: DGR        = 1.0e-2_wp
      real(kind=wp)      :: Z_global   = 0.0134_wp
@@ -463,17 +465,17 @@ public
      real(kind=wp) :: clump_density_r0    = -1.0_wp
      real(kind=wp) :: clump_number_alpha  = 0.0_wp
      real(kind=wp) :: clump_number_r0     = -1.0_wp
-     character(len=128) :: clump_profile_file = ''
+     character(len=1024) :: clump_profile_file = ''
      real(kind=wp) :: cone_opening    = 0.0_wp
-     character(len=128) :: clump_input_file = ''
+     character(len=1024) :: clump_input_file = ''
      logical       :: save_clump_info = .false.
      !--- output-related parameters
      logical       :: save_direc0   = .false.
-     character(len=10)  :: output_normalization = 'luminosity'
+     character(len=16)  :: output_normalization = 'luminosity'
      !--- distribution function for external illumination
-     character(len=128) :: radiation_angular_PDF_file = ''
+     character(len=1024) :: radiation_angular_PDF_file = ''
      !--- density file
-     character(len=128) :: density_file  = ''
+     character(len=1024) :: density_file  = ''
      integer            :: reduce_factor = 1
      integer            :: centering     = 0
      !--- parameters for PEELING-OFF
@@ -630,4 +632,27 @@ public
      end subroutine write_out
   end interface
   !------------------------------------------------------------
+contains
+  pure logical function is_point_source(geometry, catalog) result(point)
+    ! Classify the default position branch of the scalar and catalog samplers.
+    character(len=*), intent(in) :: geometry
+    logical, intent(in) :: catalog
+    select case (geometry)
+    case ('uniform', 'gaussian', 'exponential', 'sech', 'exp_spiral')
+       point = .false.
+    case ('sersic', 'boxy', 'bar', 'xbar')
+       point = .not. catalog
+    case ('uniform_xy', 'external_cyl', 'external_sph', 'external_sph_radial', 'external_rec')
+       point = catalog
+    case default
+       point = .true.
+    end select
+  end function is_point_source
+
+  logical function listed_sources()
+    ! A one-entry catalog can supply exactly the same keys as a longer catalog.
+    listed_sources=par%nsource>1.or.(par%nsource==1.and.(par%src_lum(1)>0.or. &
+       par%src_tstar(1)>0.or.len_trim(par%src_spectrum(1))>0.or.par%src_geometry(1)/='point'.or. &
+       any([par%src_x(1),par%src_y(1),par%src_z(1)]/=0)))
+  end function
 end module define

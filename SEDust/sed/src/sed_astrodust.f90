@@ -1029,7 +1029,7 @@ contains
       ! take the same route whatever grid they are on.
       character(len=*), optional, intent(in) :: stored_q_dir
 
-      character(len=512) :: q_h5, q_dir
+      character(len=SED_PATHLEN) :: q_h5, q_dir
       integer  :: i, ja, jw, jt, n_euv
       real(wp) :: a_um, t, da, qabs1, Q_neu, Q_ion, Q_neu_solved, Q_ion_solved
       real(wp) :: geo, qext1, qsca1, gsca1
@@ -2700,7 +2700,7 @@ contains
       ! see sed_init.  Ignored for a text table.
       logical, optional, intent(in) :: include_euv
       logical :: kok
-      character(len=512) :: kpath
+      character(len=SED_PATHLEN) :: kpath
 
       if (present(status)) status = 0
 
@@ -2800,7 +2800,7 @@ contains
       ! the same, so a pair of builds isolates that one cross section.
       character(len=*), optional, intent(in) :: pah_xsec
       logical :: kok
-      character(len=512) :: kpath
+      character(len=SED_PATHLEN) :: kpath
       character(len=8)   :: vintage
 
       if (present(status)) status = 0
@@ -2982,7 +2982,7 @@ contains
       real(wp), allocatable :: tQa(:,:), tQs(:,:), tGg(:,:)
       real(wp), allocatable :: uQa(:,:), uQs(:,:), uGg(:,:)
       logical  :: got_gra, got_sil, rok, kext_ok
-      character(len=512) :: q_h5, q_dir, kpath
+      character(len=SED_PATHLEN) :: q_h5, q_dir, kpath
 
       if (present(status)) status = 0
       A_norm = 10.0_wp ** LOG_A_DL84
@@ -3314,7 +3314,7 @@ contains
       real(wp), allocatable :: a_opt(:), lam_opt(:), qa(:,:), qs(:,:), gg(:,:)
       real(wp), allocatable :: Tcal(:), Ucal(:), Ccal(:), Hcol(:)
       logical               :: rok, kok, wide
-      character(len=512)    :: kpath, q_h5
+      character(len=SED_PATHLEN) :: kpath, q_h5
       character(len=16)     :: qset
       character(len=32)     :: h5comp
       character(len=CHANNEL_NAME_LEN) :: cn(3)
@@ -3713,7 +3713,7 @@ contains
       real(wp)           :: t, rho, mass, vf, dlna, uspec, fa, loga, wdev
       logical            :: rok, kok, wide
       character(len=256) :: line
-      character(len=512) :: kpath
+      character(len=SED_PATHLEN) :: kpath
       real(wp), allocatable :: a_opt(:), lam_opt(:), qa(:,:), qs(:,:), gg(:,:)
       real(wp), allocatable :: a_dn(:), f_dn(:), la_dn(:), lf_dn(:), Tc(:), Uc(:), Cc(:)
 
@@ -4052,7 +4052,7 @@ contains
       logical  :: rok, kok, wide, has_g, use_h5, qfrom_h5, hg
       integer  :: k0, k1, k_h5
       real(wp) :: rho_h5
-      character(len=512) :: kpath, qpath, gpath, cpath, q_h5, mname
+      character(len=SED_PATHLEN) :: kpath, qpath, gpath, cpath, q_h5, mname
       character(len=CHANNEL_NAME_LEN) :: pname
       real(wp), allocatable :: lam_full(:), a_tab(:), qa_tab(:,:), qs_tab(:,:), gg_tab(:,:)
       real(wp), allocatable :: a_cm(:), lna(:), dnda(:), a_um(:)
@@ -4565,7 +4565,7 @@ contains
       ! recomputation).  See build_zubko.
       character(len=*), optional, intent(in) :: zubko_optics
 
-      character(len=512) :: h5, cfg, ddir
+      character(len=SED_PATHLEN) :: h5, cfg, ddir
       character(len=SED_PATHLEN) :: saved_root
       integer  :: nt, st
       real(wp) :: tlo, thi

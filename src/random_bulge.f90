@@ -15,10 +15,8 @@ module random_bulge
 !---   boxy : power-law density  f ~ r^(-pow_idx)  (cored at rcen)
 !---   bar  : Gaussian density   f ~ exp(-r^2)     (cored at rcen)
 !---   xbar : peanut/x-shaped     f ~ (1 - (|x|^n+|y|^n-z^2))^2
-!--- These three are Gibbs samplers: each draw is conditioned on the previous
-!--- one (module-saved state), so consecutive samples are correlated -- adequate
-!--- in aggregate for a bulge but statistically inferior to the independent
-!--- alias-sampled Sersic.
+!--- Boxy and bar use successive Gibbs draws. Xbar uses independent rejection
+!--- sampling on the specified finite box.
   use define, only : wp, dp, pi, halfpi
   use random, only : rand_number, random_alias_setup, rand_alias_linear
   implicit none
@@ -277,26 +275,16 @@ contains
   subroutine rand_xbar(x, y, z, xmax, ymax, zmax, n)
     real(wp), intent(in)  :: xmax, ymax, zmax, n
     real(wp), intent(out) :: x, y, z
-    logical,  save :: initialized = .false.
-    real(wp), save :: x_sav = 0.0_wp, y_sav = 0.0_wp, z_sav = 0.0_wp
-    !$OMP THREADPRIVATE(initialized,x_sav,y_sav,z_sav)
-    real(wp) :: xn, yn, z2, f, f0, f1, ninv
-
-    if (.not. initialized) then
-       x_sav = (2.0_wp*rand_number()-1.0_wp)*xmax
-       y_sav = (2.0_wp*rand_number()-1.0_wp)*ymax
-       z_sav = (2.0_wp*rand_number()-1.0_wp)*zmax
-       initialized = .true.
-    endif
-    x = x_sav;  y = y_sav;  z = z_sav
-    ninv = 1.0_wp/n
-    xn = abs(x)**n;  yn = abs(y)**n;  z2 = abs(z)**2
-    f  = (1.0_wp-(xn+yn-z2))**2
-    f0 = f*rand_number()
-    f1 = 1.0_wp-sqrt(f0)
-    x  = (f1-(yn-z2))**ninv;  x = (2.0_wp*rand_number()-1.0_wp)*minval([x,xmax]);  xn = abs(x)**n
-    y  = (f1-(xn-z2))**ninv;  y = (2.0_wp*rand_number()-1.0_wp)*minval([y,ymax]);  yn = abs(y)**n
-    z  = sqrt(max(xn+yn-f1, 0.0_wp));  z = (2.0_wp*rand_number()-1.0_wp)*minval([z,zmax])
-    x_sav = x;  y_sav = y;  z_sav = z
+    real(wp) :: amplitude, maximum
+    ! The signed amplitude on the bounded box ranges between these two extrema.
+    ! Rejection against its squared maximum includes both branches of the density.
+    maximum=max(abs(1.0_wp-xmax**n-ymax**n),1.0_wp+zmax**2)
+    do
+       x=(2.0_wp*rand_number()-1.0_wp)*xmax
+       y=(2.0_wp*rand_number()-1.0_wp)*ymax
+       z=(2.0_wp*rand_number()-1.0_wp)*zmax
+       amplitude=1.0_wp-abs(x)**n-abs(y)**n+z**2
+       if (rand_number()<=(amplitude/maximum)**2) exit
+    enddo
   end subroutine rand_xbar
 end module random_bulge

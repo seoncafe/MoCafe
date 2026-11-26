@@ -121,7 +121,7 @@ module q_astrodust_mod
    use constants,   only: wp
    use sed_mathlib, only: interp
    use mie_mod,     only: mie
-   use sed_paths,   only: sed_data_path
+   use sed_paths,   only: sed_data_path, SED_PATHLEN
    implicit none
    private
    public :: astrodust_index_at
@@ -139,7 +139,7 @@ module q_astrodust_mod
    ! Blank means "the default, wherever the data root currently points".  A
    ! path a caller named is stored here as given and never composed with the
    ! root, so an absolute path from a host stays absolute.
-   character(len=512) :: f_ad   = ''
+   character(len=SED_PATHLEN) :: f_ad   = ''
    logical  :: loaded = .false.
    integer  :: nad    = 0
    real(wp), allocatable :: ad_eV(:), ad_n(:), ad_k(:), ad_wavl(:)
@@ -164,7 +164,7 @@ contains
       ! The dielectric function currently selected, so a caller can report
       ! which material its EUV band is made of.  Resolved, not stored: the
       ! default follows the data root.
-      character(len=512) :: path
+      character(len=SED_PATHLEN) :: path
       if (len_trim(f_ad) == 0) then
          path = sed_data_path(F_AD_DEFAULT)
       else
