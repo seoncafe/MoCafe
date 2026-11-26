@@ -5,9 +5,6 @@ module write_mod
   use scan_mod, only : scan_na, scan_ng, scan_alist, scan_glist, scan_g0, &
                        scan_nt, scan_tlist, scan_s, scan_taumax_ref
   implicit none
-  !---- this should be accesible within this module.
-  character(len=128) :: fname_backup
-  private :: fname_backup
   private :: write_output_peeling
   public  :: write_output_car
 contains
@@ -42,8 +39,8 @@ contains
   character(len=*), optional, intent(in) :: suffix
   !--------------------
   type(io_file_type) :: file
-  integer            :: status=0
-  character(len=128) :: filename1, filename_end
+  integer            :: status
+  character(len=:), allocatable :: filename1, filename_end
   real(real64)       :: min_value, min_value_tmp
   character(len=8)   :: ext
 
@@ -56,7 +53,7 @@ contains
   ext = io_file_extension(par%file_format)
 
   !--- Initialize output file name.
-  filename1 = trim(get_base_name(filename))//trim(filename_end)//trim(ext)
+  filename1 = output_stem(filename)//filename_end//trim(ext)
 
   !--- updated on 2024.04.04
   if (par%out_bitpix == -32 .and. .not. par%out_bitpix_force) then
@@ -76,7 +73,9 @@ contains
   endif
 
   !--- open output file for peel-off.
-  call io_open_new(file,trim(filename1),status)
+  status = 0
+  call io_open_new(file,filename1,status)
+  if (status /= 0) error stop 'Cannot create output file '//filename1
 
   !--- write scattered data
   if (par%use_tau_list .and. par%use_ag_list) then
@@ -127,7 +126,7 @@ contains
 
   if (par%use_stokes) then
      !--- open new output file for Stokes parameters.
-     filename1 = trim(get_base_name(filename))//'_stokes'//trim(filename_end)//trim(ext)
+     filename1 = output_stem(filename)//'_stokes'//filename_end//trim(ext)
 
      !--- updated on 2024.04.04
      if (par%out_bitpix == -32) then
@@ -140,7 +139,9 @@ contains
         if (min_value < tiny(1.0_real32)) par%out_bitpix = -64
      endif
 
-     call io_open_new(file,trim(filename1),status)
+     status = 0
+     call io_open_new(file,filename1,status)
+     if (status /= 0) error stop 'Cannot create output file '//filename1
 
      !--- write Stokes I, Q, U, V data
      call io_append_image(file,obs%I,status,bitpix=par%out_bitpix)
@@ -166,8 +167,9 @@ contains
      type(observer_type), intent(in)    :: obs
      real(real64)        :: cd1_1, cd1_2, cd2_1, cd2_2
      real(real64)        :: crpix1, crpix2, crval1, crval2
-     integer             :: equinox = 2000
-     integer             :: status=0
+     integer, parameter  :: equinox = 2000
+     integer             :: status
+     status = 0
      cd1_1  = par%dxim
      cd1_2  = 0.0_wp
      cd2_1  = 0.0_wp

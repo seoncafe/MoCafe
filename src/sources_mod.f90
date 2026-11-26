@@ -5,12 +5,14 @@ module sources_mod
 !--- same energy L_tot/nphotons, so the image normalization by par%luminosity
 !--- (= sum of the component luminosities) is unchanged.
 !---
-!--- Activated only when par%nsource > 1; par%nsource <= 1 leaves the single
-!--- source_geometry path of gen_photon untouched.  There is no wavelength or
+!--- Activated for a source catalog (listed_sources in define: nsource > 1, or
+!--- nsource = 1 with a populated entry 1); otherwise the single
+!--- source_geometry path of gen_photon is used.  There is no wavelength or
 !--- spectrum concept in this version: every packet uses the grey dust
 !--- properties par%albedo and par%hgg.
   use define
   use random, only : rand_number, rand_gauss, rand_zexp
+  use reflection_mod, only : mirror_point, point_images
   implicit none
   private
   public :: setup_sources, gen_source_photon, gen_source_photon_qmc, use_sources
@@ -29,21 +31,21 @@ contains
   integer :: is, ierr
 
   nsrc = par%nsource
-  if (nsrc <= 1) then
+  if (.not. listed_sources()) then
      use_sources = .false.;  return
   endif
   if (nsrc > MAX_SRC) then
      if (mpar%p_rank == 0) write(*,'(a,i0,a,i0,a)') &
         'ERROR: par%nsource = ', nsrc, ' exceeds MAX_SRC = ', MAX_SRC, '.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- gen_source_photon does not set the Stokes vector or its reference frame,
   !--- so multiple internal sources cannot be combined with the Stokes path.
   if (par%use_stokes) then
      if (mpar%p_rank == 0) write(*,'(a)') &
-        'ERROR: multiple internal sources (par%nsource > 1) do not support par%use_stokes.'
-     call MPI_FINALIZE(ierr);  stop
+        'ERROR: a source catalog (par%src_*) does not support par%use_stokes.'
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- only the geometries that the single-source path of this monochromatic
@@ -56,7 +58,7 @@ contains
         if (mpar%p_rank == 0) write(*,'(a,i0,3a)') 'ERROR: par%src_geometry(', is, ') = ''', &
            trim(par%src_geometry(is)), &
            ''' (use ''point'', ''uniform'', ''uniform_xy'', ''gaussian'' or ''exponential'').'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      end select
   enddo
 
@@ -71,11 +73,17 @@ contains
         lum(is) = par%luminosity/dble(nsrc)
      endif
   enddo
+  !--- under reflection a listed point off a reflection plane stands for its
+  !--- images too, each with the luminosity given.
+  do is = 1, nsrc
+     if (trim(par%src_geometry(is)) == 'point') &
+        lum(is) = lum(is)*point_images(par%src_x(is), par%src_y(is), par%src_z(is))
+  enddo
   lsum = sum(lum)
   if (.not. (lsum > 0.0_wp)) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: multiple internal sources have zero total luminosity.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   par%luminosity = lsum          ! total luminosity is the sum of the components
 
@@ -147,18 +155,28 @@ contains
   case ('gaussian')
      photon%x = grid%xrange*rand_number()+grid%xmin
      photon%y = grid%yrange*rand_number()+grid%ymin
-     photon%z = par%src_zscale(is)/sqrt(2.0_wp)*rand_gauss()
+     !--- Gaussian layer confined to the simulated volume |z| <= zmax.
+     do
+        photon%z = par%src_zscale(is)/sqrt(2.0_wp)*rand_gauss()
+        if (abs(photon%z) <= grid%zmax) exit
+     enddo
   case ('exponential')
      photon%x = grid%xrange*rand_number()+grid%xmin
      photon%y = grid%yrange*rand_number()+grid%ymin
      photon%z = par%src_zscale(is)*rand_zexp(par%zmax/par%src_zscale(is))
   case default   ! 'point'
      photon%x = par%src_x(is);  photon%y = par%src_y(is);  photon%z = par%src_z(is)
+     !--- under reflection, one of the images of the point source.
+     call mirror_point(photon%x, photon%y, photon%z)
   end select
 
   photon%icell = floor((photon%x-grid%xmin)/grid%dx)+1
   photon%jcell = floor((photon%y-grid%ymin)/grid%dy)+1
   photon%kcell = floor((photon%z-grid%zmin)/grid%dz)+1
+  !--- a point on an upper face of the box belongs to the last cell.
+  if (photon%x == grid%xmax) photon%icell = grid%nx
+  if (photon%y == grid%ymax) photon%jcell = grid%ny
+  if (photon%z == grid%zmax) photon%kcell = grid%nz
   end subroutine sample_source_position
 
   !---------------------------------------------------------------

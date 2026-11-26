@@ -4,22 +4,22 @@ module read_mod
 contains
   !=================================================================
   ! get 3D dimeisions from density file (FITS or HDF5).
-  subroutine get_dimension(fname,nx,ny,nz,status,reduce_factor)
+  subroutine get_dimension(fname,nx,ny,nz,reduce_factor)
   implicit none
   character(len=*), intent(in)  :: fname
   integer,          intent(out) :: nx,ny,nz
-  integer,           intent(inout) :: status
   integer, optional, intent(inout) :: reduce_factor
 
   !--- local variables
   type(io_file_type) :: file
+  integer :: status
 
   status = 0
   call io_open_old(file,trim(fname),status)
   if (status == 0) then
-     call io_get_keyword(file,'NAXIS1',nx,status)
-     call io_get_keyword(file,'NAXIS2',ny,status)
-     call io_get_keyword(file,'NAXIS3',nz,status)
+     call read_dimension(file,fname,'NAXIS1',nx)
+     call read_dimension(file,fname,'NAXIS2',ny)
+     call read_dimension(file,fname,'NAXIS3',nz)
      if (present(reduce_factor)) then
         if (reduce_factor > 1) then
            if ((nx/reduce_factor) > 0 .and. (ny/reduce_factor) > 0 .and. (nz/reduce_factor) > 0) then
@@ -33,7 +33,7 @@ contains
         endif
      endif
   else
-     write(*,*) 'Error in reading the data file :', trim(fname),' status = ',status
+     error stop 'Cannot open the density file '//trim(fname)
   endif
   call io_close(file,status)
   end subroutine
@@ -46,23 +46,23 @@ contains
 
   !--- local variables
   type(io_file_type) :: file
-  integer :: status = 0
+  integer :: status
   integer :: n1,n2,n3
   integer :: loc(3),n1cen,n2cen,n3cen
   integer :: i,j,k,i1,i2,j1,j2,k1,k2
   real(kind=wp), allocatable :: arr(:,:,:)
 
+  status = 0
   call io_open_old(file,trim(fname),status)
-  if (status == 0) then
-     call io_get_keyword(file,'NAXIS1',n1,status)
-     call io_get_keyword(file,'NAXIS2',n2,status)
-     call io_get_keyword(file,'NAXIS3',n3,status)
-     if (.not. allocated(arr)) allocate(arr(n1,n2,n3))
-     call io_read_image(file,arr,status)
-     call io_close(file,status)
-  else
-     write(*,*) 'Error in reading the data file :', trim(fname),' status = ',status
-  endif
+  if (status /= 0) error stop 'Cannot open the density file '//trim(fname)
+  call read_dimension(file,fname,'NAXIS1',n1)
+  call read_dimension(file,fname,'NAXIS2',n2)
+  call read_dimension(file,fname,'NAXIS3',n3)
+  if (.not. allocated(arr)) allocate(arr(n1,n2,n3))
+  call io_read_image(file,arr,status)
+  if (status /= 0) error stop 'Cannot read the image of the density file '//trim(fname)
+  call io_close(file,status)
+  if (status /= 0) error stop 'Cannot close the density file '//trim(fname)
 
   if (present(reduce_factor)) then
      if (reduce_factor > 1) then
@@ -121,7 +121,7 @@ contains
         endif
         if (loc(3) < n3cen) then
            arr(:,:,n3cen-loc(3)+1:n3)   = array(:,:,1:loc(3)+n3cen)
-           arr(:,:,1:n3cen-loc(3))      = array(:,:,loc(3)+n2cen+1:n3)
+           arr(:,:,1:n3cen-loc(3))      = array(:,:,loc(3)+n3cen+1:n3)
            array(:,:,:) = arr(:,:,:)
         else if (loc(3) > n3cen) then
            arr(:,:,1:3*n3cen-loc(3))    = array(:,:,loc(3)-n3cen+1:n3)
@@ -143,5 +143,19 @@ contains
   endif
 
   end subroutine read_3D
+  !=================================================================
+  subroutine read_dimension(file,fname,key,n)
+  !--- One dimension keyword of the density file, checked at once: a failed
+  !--- read or a nonpositive size stops before any allocation.
+  implicit none
+  type(io_file_type), intent(inout) :: file
+  character(len=*),   intent(in)    :: fname, key
+  integer,            intent(out)   :: n
+  integer :: status
+  status = 0
+  call io_get_keyword(file,key,n,status)
+  if (status /= 0) error stop 'Cannot read '//key//' of the density file '//trim(fname)
+  if (n < 1) error stop key//' of the density file '//trim(fname)//' is not positive'
+  end subroutine read_dimension
 !--------------------------------------------------------------
 end module read_mod

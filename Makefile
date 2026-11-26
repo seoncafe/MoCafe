@@ -11,15 +11,12 @@ ifeq ($(UNAME), Linux)
         FC  = mpif90
     endif
 endif
-ifeq ($(F90), mpif90)
-    FC      = mpif90
+#--- F90 may name the wrapper with its path (F90=/opt/miniconda3/bin/mpif90);
+#--- the flags below are chosen by the wrapper name FCNAME.
+ifneq ($(filter $(notdir $(F90)), mpif90 mpiifx mpiifort),)
+    FC      = $(F90)
 endif
-ifeq ($(F90), mpiifx)
-    FC      = mpiifx
-endif
-ifeq ($(F90), mpiifort)
-    FC      = mpiifort
-endif
+FCNAME = $(notdir $(FC))
 
 #---------------------------
 # Fortran sources, objects (*.o) and modules (*.mod) all live in src/;
@@ -36,7 +33,7 @@ HDF5		= 1
 # for ifx/ifort, /opt/hdf5_gfortran for gfortran.  Override on command line if
 # needed:
 #   make HDF5=1 HDF5_PREFIX=/usr/local/hdf5
-ifeq ($(FC), mpif90)
+ifeq ($(FCNAME), mpif90)
     HDF5_PREFIX	?= /opt/hdf5_gfortran
 else
     HDF5_PREFIX	?= /opt/hdf5_intel
@@ -47,14 +44,14 @@ ifneq ($(HDF5), 0)
    HDF5_LIBS = $(HDF5_PREFIX)/lib/libhdf5_fortran.a $(HDF5_PREFIX)/lib/libhdf5.a -lsz -ldl -lz -lm
 endif
 
-ifeq ($(FC), $(filter $(FC), mpiifort mpiifx))
+ifeq ($(FCNAME), $(filter $(FCNAME), mpiifort mpiifx))
     FFLAGS  = -ipo -O3 -no-prec-div -fp-model fast=2 $(FLAGS) $(Fextra)
     MODFLAG = -module $(SRCDIR)
     LDFLAGS = $(extra) $(FFLAGS) -lcfitsio
     ifeq ($(HOST), polaris)
        LDFLAGS = $(FFLAGS) -lcfitsio -L$(HOME)/local/lib
     endif
-else ifeq ($(FC), mpif90)
+else ifeq ($(FCNAME), mpif90)
     #--- GNU compilers
     FFLAGS = -O3 -ffpe-summary=none $(FLAGS) $(EXTRAFLAG)
     MODFLAG = -J$(SRCDIR) -I$(SRCDIR)
@@ -66,12 +63,12 @@ else ifeq ($(UNAME), Darwin)
 endif
 
 ifeq ($(DEBUG), 1)
-   ifeq ($(FC), $(filter $(FC), mpiifort mpiifx))
+   ifeq ($(FCNAME), $(filter $(FCNAME), mpiifort mpiifx))
       FFLAGS  = -check all,noarg_temp_created -fpe0 -debug all -traceback -g -O0 $(FLAGS)
       #FFLAGS  = -check all,arg_temp_created -fpe0 -debug all -traceback -g -O0 $(FLAGS)
       #FFLAGS  = -check all,noarg_temp_created -fpe0 -debug all -traceback -g -assume ieee_fpe_flags -O0 -xhost $(FLAGS)
    else
-      FFLAGS  = -O0 -fimplicit-none  -Wall -Wextra -fcheck=all -std=f2008  -pedantic -fall-intrinsics -fbacktrace $(FLAGS)
+      FFLAGS  = -O0 -fimplicit-none  -Wall -Wextra -fcheck=all -std=f2018  -pedantic -fall-intrinsics -fbacktrace $(FLAGS)
    endif
 endif
 
@@ -87,10 +84,12 @@ $(SRCDIR)/%.o: $(SRCDIR)/%.f90
 
 OBJS	= \
 	define.o \
+	parameter_input_mod.o \
 	qmc_mod.o \
 	utility.o \
 	scan_mod.o \
 	random_mt.o \
+	reflection_mod.o \
 	memory_mod_mpi.o \
 	fitsio_mod.o \
 	hdf5io_mod.o \

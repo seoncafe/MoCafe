@@ -1,4 +1,5 @@
 module photon_mod
+  use reflection_mod, only : mirror_point
 contains
   subroutine gen_photon(grid,photon)
 
@@ -115,7 +116,11 @@ contains
   case ('gaussian')
      photon%x = grid%xrange*rand_number()+grid%xmin
      photon%y = grid%yrange*rand_number()+grid%ymin
-     photon%z = par%source_zscale/sqrt(2.0_wp)*rand_gauss()
+     !--- Gaussian layer confined to the simulated volume |z| <= zmax.
+     do
+        photon%z = par%source_zscale/sqrt(2.0_wp)*rand_gauss()
+        if (abs(photon%z) <= grid%zmax) exit
+     enddo
      photon%wgt = 1.0_wp
   case ('exponential')
      photon%x = grid%xrange*rand_number()+grid%xmin
@@ -147,6 +152,8 @@ contains
      photon%x = par%xs_point
      photon%y = par%ys_point
      photon%z = par%zs_point
+     !--- under reflection, one of the images of the point source.
+     call mirror_point(photon%x, photon%y, photon%z)
      photon%wgt = 1.0_wp
   endselect
 
@@ -155,9 +162,11 @@ contains
   photon%icell = floor((photon%x-grid%xmin)/grid%dx)+1
   photon%jcell = floor((photon%y-grid%ymin)/grid%dy)+1
   photon%kcell = floor((photon%z-grid%zmin)/grid%dz)+1
-  if (photon%icell == grid%nx+1 .and. photon%kx < 0.0_wp) photon%icell = grid%nx
-  if (photon%jcell == grid%ny+1 .and. photon%ky < 0.0_wp) photon%jcell = grid%ny
-  if (photon%kcell == grid%nz+1 .and. photon%kz < 0.0_wp) photon%kcell = grid%nz
+  !--- a point on an upper face of the box belongs to the last cell (the
+  !--- direction is not yet drawn for an internal source).
+  if (photon%x == grid%xmax) photon%icell = grid%nx
+  if (photon%y == grid%ymax) photon%jcell = grid%ny
+  if (photon%z == grid%zmax) photon%kcell = grid%nz
 
   !=== set up photon's propagation and direction vetor.
   !--- isotropic emission (skipped for external photons, whose direction the

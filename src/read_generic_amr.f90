@@ -22,13 +22,44 @@ module read_generic_amr_mod
 !---------------------------------------------------------------------------
   use define
   use iofile_mod
+  use utility, only : read_record
   use, intrinsic :: iso_fortran_env, only: int32
   implicit none
   private
 
-  public :: generic_amr_read
+  public :: generic_amr_read, amr_box_length
 
 contains
+
+  !-------------------------------------------------------------------------
+  ! Box length of a generic AMR mesh (header of a text mesh; BOXLEN keyword of
+  ! a FITS/HDF5 mesh), read before the grid is built so that the input setup
+  ! (external-field area and luminosity) uses the box of the mesh.
+  !-------------------------------------------------------------------------
+  real(wp) function amr_box_length(filename) result(length)
+    character(len=*), intent(in) :: filename
+    character(len=:), allocatable :: resolved
+    type(io_file_type) :: file
+    integer :: status, unit, nleaf
+    resolved = io_resolve_filename(filename)
+    status = 0
+    if (is_binary_amr_file(resolved)) then
+      call io_open_old(file, resolved, status)
+      if (status /= 0) error stop 'amr_box_length: cannot open AMR mesh '//resolved
+      call io_move_to_next_section(file, status)
+      if (status /= 0) error stop 'amr_box_length: missing AMR mesh table in '//resolved
+      call io_get_keyword(file, 'BOXLEN', length, status)
+      if (status /= 0) error stop 'amr_box_length: cannot read BOXLEN of '//resolved
+      call io_close(file, status)
+    else
+      open(newunit=unit, file=resolved, status='old', action='read', iostat=status)
+      if (status /= 0) error stop 'amr_box_length: cannot open AMR mesh '//resolved
+      read(unit, *, iostat=status) nleaf, length
+      close(unit)
+      if (status /= 0) error stop 'amr_box_length: invalid header "nleaf boxlen" in '//resolved
+    endif
+    if (.not. (length > 0.0_wp .and. length < huge(length))) error stop 'amr_box_length: invalid box length in '//resolved
+  end function amr_box_length
 
   subroutine generic_amr_read(filename, xleaf, yleaf, zleaf, leaf_level, &
       nH_cgs, nleaf, boxlen_phys, metallicity, xHI, ndust, &
@@ -42,9 +73,10 @@ contains
     real(wp), allocatable, intent(out), optional :: metallicity(:), xHI(:), ndust(:)
     real(wp),              intent(out), optional :: origin_x, origin_y, origin_z
 
-    real(wp) :: x, y, z, nH, t6, t7, t8, t9, bl
+    real(wp) :: x, y, z, nH, bl
     integer  :: lv, n, unit, ios
-    character(len=:), allocatable :: resolved
+    character(len=:), allocatable :: resolved, record
+    character(len=256) :: msg
 
     resolved = io_resolve_filename(filename)
 
@@ -55,23 +87,34 @@ contains
       return
     end if
 
-    ! --- Text format: header "nleaf boxlen", rows x y z level nH [T vx vy vz ...] ---
+    ! --- Text format: header "nleaf boxlen", rows x y z level nH [further columns
+    !     ignored]; blank and comment records ('#', '!') may occur between rows ---
     open(newunit=unit, file=resolved, status='old', action='read', iostat=ios)
     if (ios /= 0) then
       write(6,'(a,a)') 'generic_amr_read: cannot open file: ', resolved
-      stop 'generic_amr_read: cannot open file'
+      error stop 'generic_amr_read: cannot open file'
     end if
-    read(unit, *) n, bl
+    read(unit, *, iostat=ios) n, bl
+    if (ios /= 0) error stop 'generic_amr_read: invalid header "nleaf boxlen" in '//resolved
+    if (n < 1 .or. .not. (bl > 0.0_wp)) error stop 'generic_amr_read: invalid leaf count or box length in '//resolved
     nleaf       = n
     boxlen_phys = bl
     allocate(xleaf(n), yleaf(n), zleaf(n), leaf_level(n), nH_cgs(n))
     do n = 1, nleaf
-      ! tolerate a 5-column (dust) or legacy 9-column row; extra cols ignored.
-      read(unit, *, iostat=ios) x, y, z, lv, nH, t6, t7, t8, t9
-      if (ios /= 0) then
-        read(unit, *, iostat=ios) x, y, z, lv, nH
-        if (ios /= 0) exit
-      end if
+      ! One physical record per leaf: the first five columns are read and any
+      ! further columns (a legacy 9-column row) are ignored. A list-directed
+      ! READ of more items than the record holds would continue into the next
+      ! record, so the record is read first and the values from it.
+      ! Blank records and comment records (first nonblank character '#' or
+      ! '!', such as the column-name record of python/AMR_grid) are skipped.
+      do
+        call read_record(unit, record, ios, msg)
+        if (ios /= 0) error stop 'generic_amr_read: missing leaf record in '//resolved
+        if (len_trim(record) == 0) cycle
+        if (scan(adjustl(record), '#!') /= 1) exit
+      end do
+      read(record, *, iostat=ios) x, y, z, lv, nH
+      if (ios /= 0) error stop 'generic_amr_read: invalid leaf record in '//resolved//': '//trim(record)
       xleaf(n) = x;  yleaf(n) = y;  zleaf(n) = z
       leaf_level(n) = lv;  nH_cgs(n) = nH
     end do
@@ -101,15 +144,15 @@ contains
 
     status = 0
     call io_open_old(iofh, trim(filename), status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot open file'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot open file'
     call io_move_to_next_section(iofh, status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot move to binary table HDU'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot move to binary table HDU'
 
     call io_get_keyword(iofh, 'NAXIS2', nleaf_i4, status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot read NAXIS2'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot read NAXIS2'
     boxlen_phys = 0.0_wp
     call io_get_keyword(iofh, 'BOXLEN', boxlen_phys, status)
-    if (status /= 0) stop 'generic_amr_read_binary: cannot read BOXLEN'
+    if (status /= 0) error stop 'generic_amr_read_binary: cannot read BOXLEN'
 
     origin_x = -0.5_wp * boxlen_phys;  origin_y = origin_x;  origin_z = origin_x
     status_ox = 0;  status_oy = 0;  status_oz = 0
@@ -175,7 +218,7 @@ contains
       if (status /= 0) then
         write(6,'(3a,i0)') 'generic_amr_read: missing mandatory column {', &
              trim(names), '} and index fallback ', idx_fallback
-        stop 'generic_amr_read: missing mandatory column'
+        error stop 'generic_amr_read: missing mandatory column'
       end if
     end if
   end subroutine read_real_col
@@ -195,7 +238,7 @@ contains
     call io_read_table_column(iofh, colnum, tmp, status)
     if (status /= 0) then
       write(6,'(3a)') 'generic_amr_read: cannot read mandatory column ', trim(name), '.'
-      stop 'generic_amr_read: missing level column'
+      error stop 'generic_amr_read: missing level column'
     end if
     arr(:) = int(tmp(:))
     deallocate(tmp)

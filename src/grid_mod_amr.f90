@@ -65,8 +65,10 @@ contains
   cxb = ox + 0.5_wp*boxlen;  cyb = oy + 0.5_wp*boxlen;  czb = oz + 0.5_wp*boxlen
   xleaf = xleaf - cxb;  yleaf = yleaf - cyb;  zleaf = zleaf - czb
   half  = 0.5_wp * boxlen
-  par%rmax = half;  par%xmax = half;  par%ymax = half;  par%zmax = half
-  par%xyz_symmetry = .false.;  par%xy_periodic = .false.;  par%z_symmetry = .false.
+  !--- par%rmax is left as given: the domain is the box, and a uniform source
+  !--- without a positive radius samples the whole box. Reflection and
+  !--- periodicity are rejected for AMR in read_input.
+  par%xmax = half;  par%ymax = half;  par%zmax = half
 
   if (mpar%p_rank == 0) then
      write(*,'(a,i12)')   ' AMR: nleaf      = ', nleaf

@@ -39,8 +39,13 @@ it to `OBJSB` in the `Makefile` in dependency order.
 mpirun -np <N> ./MoCafe.x <input>.in
 ```
 
-The single argument is a Fortran namelist file.  Sample inputs and `run.sh`
-scripts are under `examples/*/`.
+The single argument is a Fortran namelist file holding one group,
+`&parameters ... /`.  Blank records and comment records (first nonblank
+character `!`) may precede and follow it; any other text before the group,
+after its closing slash, or after the group stops the run with a message.  A
+character value must be shorter than its key (paths: at most 1023 characters);
+a longer value, or one that fills its key, stops the run, because the namelist
+read would cut it without notice.  Sample inputs and `run.sh` scripts are under `examples/*/`.
 
 ### Reference
 
@@ -61,7 +66,7 @@ All parameters take the `par%` prefix in the namelist (`&parameters / par%... /`
 | `launch_sequence` | `'random'` | `'sobol'` = quasi-random (Owen-scrambled Sobol) launch of the emission direction and the external entry point (`sph`, `rec`, `cyl`), indexed by the global photon number; transport draws stay on the Mersenne Twister.  Not combined with `use_stokes`, the `(a,g)`/tau scans, or `radiation_angular_PDF_file`.  See `docs/QUASI_RANDOM_LAUNCH_MOCAFE.md` |
 | `qmc_seed` | 12345 | Scramble seed for `'sobol'`; a different seed is an independent replicate |
 | `luminosity` | 1.0 | Source luminosity (output is per unit luminosity) |
-| `use_master_slave` | `.true.` | Master–slave MPI (vs. equal-share when `.false.`) |
+| `use_master_slave` | `.true.` | Master–slave MPI (vs. equal-share when `.false.`); a single process always uses equal-share |
 | `num_send_at_once` | 10000 | Photon batch size in master–slave mode |
 | `use_reduced_wgt` | `.true.` | Forced first scattering + reduced-weight immortal photons |
 
@@ -75,11 +80,28 @@ All parameters take the `par%` prefix in the namelist (`&parameters / par%... /`
 | `rmax` | -999 | Sphere radius; if `>0` and not a cylinder, the box becomes a cube of side `rmax` and density is 0 for `r > rmax` |
 | `rmin` | 0.0 | Inner cavity radius (shell / clump cavity) |
 | `geometry` | `''` | `'sphere'`, `'cylinder'`, `'Plummer'` (else a uniform/file box) |
-| `xyz_symmetry` | `.false.` | Use 1/8 of the box (auto-disabled if any of nx/ny/nz = 1, and not for peel-off) |
-| `xy_periodic` | `.false.` | Periodic slab in x,y |
-| `z_symmetry` | `.false.` | Mirror at z = 0 |
+| `xyz_symmetry` | `.false.` | Reflection symmetry about the planes x = 0, y = 0, z = 0 (see below) |
+| `xy_periodic` | `.false.` | Periodic slab in x,y; an external box field (`external_rec`, `ext_geometry='rec'`) enters through the two z faces |
+| `z_symmetry` | `.false.` | Reflection symmetry about the plane z = 0 (see below) |
 
 The system center is always at `(0, 0, 0)`.
+
+**Reflection.**  With `xyz_symmetry` (or `z_symmetry`) the input describes the
+fundamental domain, the positive octant (or the upper half-space): `nx, ny, nz`
+and a density file count its cells.  An even count along a reflected axis
+starts at the plane; an odd count has its first cell centered on the plane.
+The opacities are stored once for these cells, and every ray (interaction,
+peel-off, observer) is traced through the full box reconstructed from them
+(2n cells for an even count, 2n-1 for an odd one).  `taumax` is the optical
+depth from the midplane to the outer face, as without reflection.  A point
+source (`xs/ys/zs_point`, or a listed `'point'`) must lie in the fundamental
+domain, otherwise the run stops; a point off a reflection plane stands for
+itself and its images, each with the luminosity given, so the luminosity of
+the run counts every image.  Extended sources and external fields fill the
+full box; under `z_symmetry` an external angular distribution
+(`radiation_angular_PDF_file`) must be even in cos(theta).  Reflection and
+`xy_periodic` require the Cartesian grid, and
+`xyz_symmetry` cannot be combined with `xy_periodic`.
 
 ### Grid type
 
@@ -105,7 +127,7 @@ For a dimensionless model with no density file, `distance_unit` is forced to
 |-----------|---------|-------------|
 | `source_geometry` | `'point'` | `'point'`, `'uniform'`, `'uniform_xy'`, `'gaussian'`, `'exponential'`, or `'external_{sph,cyl,rec}'` (and `external_*` variants) |
 | `xs_point`, `ys_point`, `zs_point` | 0.0 | Point-source location |
-| `source_zscale` | NaN | Scale height for `'gaussian'`/`'exponential'` sources |
+| `source_zscale` | NaN | Scale height for `'gaussian'`/`'exponential'` sources (required, finite and positive; the Gaussian layer is confined to the box) |
 | `radiation_angular_PDF_file` | `''` | Angular PDF for external illumination |
 
 The scalar `source_geometry` above describes a **single** internal source or an
@@ -115,11 +137,11 @@ external-only field.  Two further configurations are available.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `nsource` | 1 | Number of internal sources (`> 1` activates the multi-source path) |
+| `nsource` | 1 | Number of internal sources (`> 1`, or `1` with any of `src_lum(1)`, `src_geometry(1)`, `src_x/y/z(1)` set, activates the source catalog) |
 | `src_geometry(i)` | `'point'` | Geometry of each source: `'point'`, `'uniform'`, `'uniform_xy'`, `'gaussian'`, `'exponential'` |
 | `src_lum(i)` | -999 | Luminosity of each source (equal split of `luminosity` if unset) |
 | `src_x/y/z(i)` | 0.0 | Position of each `'point'` source |
-| `src_zscale(i)` | -999 | Scale height of a `'gaussian'`/`'exponential'` source |
+| `src_zscale(i)` | -999 | Scale height of a `'gaussian'`/`'exponential'` source (required, finite and positive) |
 
 Sources are drawn in proportion to their luminosity and `luminosity` becomes
 their sum.  Incompatible with `use_stokes` (the multi-source generator carries
@@ -142,7 +164,8 @@ L_tot = L_int + L_ext = Σ src_lum(i) + π · J · A_surface,
 ```
 
 with `A_surface` the illuminated boundary area (`sph`: `4π(rmax·distance2cm)²`;
-`rec`: the six box faces; `cyl`: the barrel plus the two end caps), and the
+`rec`: the six box faces, or the two z faces under `xy_periodic`; `cyl`: the
+barrel plus the two end caps), and the
 output is normalized to `L_tot`.  Because energy is additive, a composed run
 equals the internal-only run plus the external-only run.  Incompatible with
 `use_stokes` and with the `(a,g)`/tau scans.
@@ -190,7 +213,7 @@ See `docs/MoCafe_Geometry.pdf` for the angle conventions.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `file_format` | `'hdf5'` | `'hdf5'` or `'fits'` — authoritative for the output container |
-| `out_file` | `''` | Output base name (derived from the input name if empty) |
+| `out_file` | `''` | Output file name (derived from the input name if empty); a directory part is kept for the main file and every derived file |
 | `out_bitpix` | -32 | FITS bitpix (-32 = float32, -64 = float64) |
 | `save_direc0` | `.false.` | Also write the unattenuated direct image `Direct0` |
 | `output_normalization` | `'luminosity'` | Output normalization |
@@ -320,6 +343,11 @@ name; an index fallback handles legacy files):
 **Optional** columns (by name): `metallicity` (Z), `xHI` (neutral fraction),
 `ndust` (dust pseudo-density).  Header keywords: `BOXLEN`, `ORIGINX/Y/Z`,
 `NAXIS2` (= number of leaves).  Any `T`/`vx`/`vy`/`vz` columns are ignored.
+A text file starts with the record `nleaf boxlen`, followed by one record per
+leaf holding `x y z level nH` (further columns are ignored); blank records and
+records starting with `#` or `!` are skipped.  The box of the mesh
+(`BOXLEN`) replaces `xmax, ymax, zmax` of the input; a given `rmax` does not
+change this box and only sets the radius of a source geometry.
 
 ### AMR dust models
 
@@ -419,6 +447,11 @@ img = mf.scattered_at(a=0.5, g=0.3, tau=1.5)   # nearest scan slice
 `par%file_format` is authoritative.  If `par%out_file`'s extension disagrees,
 MoCafe rewrites it (and warns) so the main file and all derived files
 (peel-off Stokes split, sight-line tau, per-observer images) stay in one format.
+Without `out_file` the files are named after the input file (`model.in` →
+`model_obs.h5`) in the launch directory; with `out_file = 'dir/x.h5'` the main
+file and every derived file (`dir/x_tau.h5`, `dir/x_stokes.h5`, `dir/x_001.h5`
+for several observers, `dir/x_clumps.h5`) are written in `dir/`, which must
+exist.  A run that cannot create an output file stops with a message.
 
 ```
 file_format='hdf5'  →  _obs.h5,        _obs_tau.h5,        _stokes.h5

@@ -11,9 +11,9 @@ module raytrace_amr_mod
 ! Bound to the raytrace_to_tau / raytrace_to_edge procedure pointers for
 ! grid_type='amr'; scattering and peeling-off are SHARED with the Cartesian
 ! dust path (dust scattering is leaf-independent).  See AMR_CLUMPS_PLAN.md
-! Part A.  Boundary handling honors par%xy_periodic / xy_symmetry /
-! xyz_symmetry (no frequency shift for grey dust); a space-filling octree has
-! no refinement gaps, so amr_next_leaf alone suffices for the transport walk.
+! Part A.  All six faces of the box are open (read_input rejects
+! xy_periodic, xyz_symmetry and z_symmetry for AMR); a space-filling octree
+! has no refinement gaps, so amr_next_leaf alone suffices for the walk.
 !---------------------------------------------------------------------------
   use octree_mod
   implicit none
@@ -77,24 +77,6 @@ contains
       il_new = amr_next_leaf(icell, iface, x, y, z)
 
       if (il_new <= 0) then
-        if (par%xy_periodic) then
-          select case (iface)
-          case (1); x = x - amr_grid%xrange
-          case (2); x = x + amr_grid%xrange
-          case (3); y = y - amr_grid%yrange
-          case (4); y = y + amr_grid%yrange
-          end select
-          if (iface <= 4) il_new = amr_find_leaf(x, y, z)
-        else if (par%xyz_symmetry) then
-          select case (iface)
-          case (2);  kx = -kx;  il_new = il
-          case (4);  ky = -ky;  il_new = il
-          case (6);  kz = -kz;  il_new = il
-          end select
-        end if
-      end if
-
-      if (il_new <= 0) then
         photon%inside = .false.
         exit
       end if
@@ -141,24 +123,6 @@ contains
       y = y + t_exit * ky
       z = z + t_exit * kz
       il_new = amr_next_leaf(icell, iface, x, y, z)
-
-      if (il_new <= 0) then
-        if (par%xy_periodic) then
-          select case (iface)
-          case (1); x = x - amr_grid%xrange
-          case (2); x = x + amr_grid%xrange
-          case (3); y = y - amr_grid%yrange
-          case (4); y = y + amr_grid%yrange
-          end select
-          if (iface <= 4) il_new = amr_find_leaf(x, y, z)
-        else if (par%xyz_symmetry) then
-          select case (iface)
-          case (2);  kx = -kx;  il_new = il
-          case (4);  ky = -ky;  il_new = il
-          case (6);  kz = -kz;  il_new = il
-          end select
-        end if
-      end if
 
       if (il_new <= 0) return
       il = il_new

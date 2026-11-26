@@ -105,13 +105,14 @@ public
      real(kind=wp) :: I,Q,U,V
   end type photon_type
 
-! cylindrical grid type
-! nr, np, nz          - number of cells
-! rface, pface, zface - locations of cell faces
-! opacity             - opacity per unit length
+! Cartesian grid type
+! nx, ny, nz          - number of cells of the full physical grid
+! xface, yface, zface - locations of cell faces
+! rhokap              - extinction coefficient per unit length, stored for the
+!                       cells of the fundamental domain under reflection
+!                       (reflection_mod)
   type grid_type
      integer :: nx,ny,nz
-     integer :: i0 = 0, j0 = 0, k0 = 0
      real(kind=wp) :: rmax
      real(kind=wp) :: xmin,xmax,xrange
      real(kind=wp) :: ymin,ymax,yrange
@@ -159,8 +160,13 @@ public
      real(kind=wp) :: distance2cm          = kpc2cm
      character(len=128) :: distance_unit   = 'kpc'
      character(len=128) :: source_geometry = 'point'
-     character(len=128) :: base_name       = ''
-     character(len=128) :: out_file        = ''
+     !--- Output names and the input paths below hold 1024 characters, the
+     !--- longest file name CFITSIO accepts (FLEN_FILENAME-1). read_input stops
+     !--- when a value fills its key (it may have been cut) or when a composed
+     !--- name does not fit; the names derived from them in the writers are not
+     !--- limited.
+     character(len=1024) :: base_name      = ''
+     character(len=1024) :: out_file       = ''
      integer            :: out_bitpix      = -32
      logical            :: out_bitpix_force = .false.   ! .true. = keep out_bitpix, skip the float32->float64 auto-promote
      character(len=8)   :: file_format     = 'hdf5'
@@ -209,7 +215,7 @@ public
      real(kind=wp) :: albedo        = 0.3253
      real(kind=wp) :: cext_dust     = 1.6059e-21
      logical       :: use_stokes    = .true.
-     character(len=128) :: scatt_mat_file = ''
+     character(len=1024) :: scatt_mat_file = ''
      !--- (albedo, asymmetry-factor) scan: one run, many (a,g).  See Seon 2010, PKAS, 25, 177.
      !--- When use_ag_list = .true., par%hgg is the simulated g0; the scattered image
      !--- becomes a 4-D array scatt(x,y,albedo_list,hgg_list).  Empty (NaN) lists are
@@ -242,7 +248,7 @@ public
      !--- (nH*cext_dust*DGR), 'from_file' (ndust column), or 'laursen09'
      !--- ((Z/Z_ref)*(nHI+f_ion*nHII), requires an xHI column).
      character(len=32)  :: amr_type   = 'generic'
-     character(len=128) :: amr_file   = ''
+     character(len=1024) :: amr_file  = ''
      character(len=32)  :: dust_model = 'global_dgr'
      real(kind=wp)      :: DGR        = 1.0e-2_wp
      real(kind=wp)      :: Z_global   = 0.0134_wp
@@ -274,17 +280,17 @@ public
      real(kind=wp) :: clump_density_r0    = -1.0_wp
      real(kind=wp) :: clump_number_alpha  = 0.0_wp
      real(kind=wp) :: clump_number_r0     = -1.0_wp
-     character(len=128) :: clump_profile_file = ''
+     character(len=1024) :: clump_profile_file = ''
      real(kind=wp) :: cone_opening    = 0.0_wp
-     character(len=128) :: clump_input_file = ''
+     character(len=1024) :: clump_input_file = ''
      logical       :: save_clump_info = .false.
      !--- output-related parameters
      logical       :: save_direc0   = .false.
-     character(len=10)  :: output_normalization = 'luminosity'
+     character(len=16)  :: output_normalization = 'luminosity'
      !--- distribution function for external illumination
-     character(len=128) :: radiation_angular_PDF_file = ''
+     character(len=1024) :: radiation_angular_PDF_file = ''
      !--- density file
-     character(len=128) :: density_file  = ''
+     character(len=1024) :: density_file  = ''
      integer            :: reduce_factor = 1
      integer            :: centering     = 0
      !--- parameters for PEELING-OFF
@@ -437,4 +443,12 @@ public
      end subroutine write_out
   end interface
   !------------------------------------------------------------
+contains
+  logical function listed_sources()
+    ! A one-entry catalog can supply exactly the same keys as a longer catalog
+    ! (luminosity, geometry or position of entry 1); it then follows the
+    ! catalog rules, and the scalar point-source keys are not used.
+    listed_sources=par%nsource>1.or.(par%nsource==1.and.(par%src_lum(1)>0.or. &
+       par%src_geometry(1)/='point'.or.any([par%src_x(1),par%src_y(1),par%src_z(1)]/=0)))
+  end function listed_sources
 end module define

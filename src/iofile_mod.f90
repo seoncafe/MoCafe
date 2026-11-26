@@ -24,7 +24,7 @@ module iofile_mod
      integer            :: format    = IO_FMT_FITS
      integer            :: unit      = -1
      integer            :: cur_hdu   = 1
-     character(len=256) :: filename  = ''
+     character(len=:), allocatable :: filename
      logical            :: writable  = .false.
      type(hdf5_state_type), allocatable :: hdf5
   end type io_file_type
@@ -139,8 +139,8 @@ contains
   !
   ! Used by inputs that may legitimately be served from any of the supported
   ! file formats (AMR grid file, clump input file). Inputs whose extension
-  ! changes the *meaning* of the data (e.g. par%dens_file: .fits → 3D cube,
-  ! .dat → 1D radial profile) must NOT use this resolver.
+  ! changes the meaning of the data must NOT use this resolver; the density
+  ! file (par%density_file) is opened under its given name.
   !---------------------------------------------------------------------------
   function io_resolve_filename(filename) result(resolved)
     character(len=*), intent(in)  :: filename
@@ -175,7 +175,7 @@ contains
     do i = 1, size(exts)
       write(6,'(a,a)') '  ', trim(filename) // trim(exts(i))
     end do
-    stop 'io_resolve_filename: file not found'
+    error stop 'io_resolve_filename: file not found'
   end function io_resolve_filename
 
 !=============================================================================

@@ -5,8 +5,8 @@ module utility
    public :: strupcase, strlowcase
    public :: array_2D_indices, array_3D_indices
    public :: loop_divide
-   public :: get_base_name, get_base_input_name, get_extension
-   public :: name_for_backup
+   public :: output_stem, get_base_input_name, get_extension
+   public :: read_record
    public :: is_finite, finite
    public :: copy_file
    public :: time_stamp
@@ -217,71 +217,64 @@ contains
    endif
    end subroutine loop_divide_int32
    !------------------------------------------------
-   function get_base_name(filename) result(base_name)
-   !--- Strip the directory prefix and the recognized output extension
-   !--- ('.fits.gz', '.fits', '.h5', '.hdf5') to return the base name.
+   subroutine read_record(unit, record, status, msg)
+   !--- One formatted record of any length (status 0 at the end of the record).
+   use, intrinsic :: iso_fortran_env, only : iostat_eor
+   integer,                       intent(in)    :: unit
+   character(len=:), allocatable, intent(out)   :: record
+   integer,                       intent(out)   :: status
+   character(len=*),              intent(inout) :: msg
+   character(len=512) :: chunk
+   integer :: n
+   record = ''
+   do
+      read(unit,'(a)',advance='no',size=n,iostat=status,iomsg=msg) chunk
+      record = record//chunk(:n)
+      if (status == iostat_eor) then
+         status = 0
+         return
+      endif
+      if (status /= 0) return
+   enddo
+   end subroutine read_record
+   !------------------------------------------------
+   function output_stem(filename) result(stem)
+   !--- The file name with its recognized output extension ('.fits.gz',
+   !--- '.hdf5', '.fits', '.h5') removed; the directory part is kept, so the
+   !--- names derived from the stem land in the directory of filename.
    implicit none
-   character(len=*), intent(in) :: filename
-   character(len(filename))     :: base_name
-   integer :: i1, i2, n
-   i1 = index(filename,'/', back=.true.) + 1
-   n  = len_trim(filename)
-   i2 = n   ! default: keep everything after the slash
+   character(len=*), intent(in)  :: filename
+   character(len=:), allocatable :: stem
+   integer :: n
+   n = len_trim(filename)
+   stem = filename(1:n)
    if (n >= 8) then
-      if (filename(n-7:n) == '.fits.gz') then; i2 = n - 8; goto 100; endif
+      if (filename(n-7:n) == '.fits.gz') then; stem = filename(1:n-8); return; endif
    endif
    if (n >= 5) then
-      if (filename(n-4:n) == '.hdf5')    then; i2 = n - 5; goto 100; endif
-   endif
-   if (n >= 5) then
-      if (filename(n-4:n) == '.fits')    then; i2 = n - 5; goto 100; endif
+      if (filename(n-4:n) == '.hdf5' .or. filename(n-4:n) == '.fits') then; stem = filename(1:n-5); return; endif
    endif
    if (n >= 3) then
-      if (filename(n-2:n) == '.h5')      then; i2 = n - 3; goto 100; endif
+      if (filename(n-2:n) == '.h5') stem = filename(1:n-3)
    endif
-100 continue
-   if (i2 < i1) then
-      base_name = ''
-   else
-      base_name = filename(i1:i2)
-   endif
-   end function get_base_name
+   end function output_stem
    !------------------------------------------------
    function get_base_input_name(filename) result(base_name)
-   character(len=*), intent(in) :: filename
-   character(len=128) :: base_name
+   !--- The file name without its directory, up to the first '.in' of the file
+   !--- name itself (a directory name is not searched); the whole file name
+   !--- when it holds no '.in'.
+   character(len=*), intent(in)  :: filename
+   character(len=:), allocatable :: base_name
    integer :: i1,i2
-   i1        = index(filename,'/', back=.true.)+1
-   i2        = index(filename,'.in')-1
+   i1 = index(filename,'/', back=.true.)+1
+   i2 = index(filename(i1:),'.in')
+   if (i2 == 0) then
+      i2 = len_trim(filename)
+   else
+      i2 = i1+i2-2
+   endif
    base_name = trim(filename(i1:i2))
-   return
    end function get_base_input_name
-   !------------------------------------------------
-   function name_for_backup(fname) result(fname_next)
-   !--- this routine gives a name for backup file for a given base name of a fits
-   !--- or hdf5 output file. For example, fname = 'DL19' for 'DL19.fits.gz' or
-   !--- 'DL19.h5'.  Returns the first <fname>_NN that doesn't collide with an
-   !--- existing file of either extension.
-   implicit none
-   character(len=*), intent(in) :: fname
-   character(len=128)           :: filename, fname_next
-   logical :: exists_fits, exists_h5
-   integer :: i
-
-   do i = 0,99
-      if (i == 0) then
-         fname_next = trim(fname)
-      else
-         !write(fname_next,'(a,i3.3)') trim(fname)//'_',i
-         write(fname_next,'(a,i2.2)') trim(fname)//'_',i
-      endif
-      filename = trim(fname_next)//'.fits.gz'
-      inquire(file=trim(filename), exist=exists_fits)
-      filename = trim(fname_next)//'.h5'
-      inquire(file=trim(filename), exist=exists_h5)
-      if (.not. (exists_fits .or. exists_h5)) exit
-   enddo
-   end function name_for_backup
    !------------------------------------------------
    subroutine copy_file(infile, outfile, ierr)
    implicit none

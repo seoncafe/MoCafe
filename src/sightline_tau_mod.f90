@@ -6,7 +6,7 @@ module sightline_tau_mod
   use utility
   use iofile_mod
   use memory_mod
-  use raytrace, only : raytrace_to_edge_car
+  use external_radiation, only : locate_medium_cell
 contains
   !--------------------------------------------------
   subroutine make_sightline_tau(grid)
@@ -142,7 +142,9 @@ contains
               pobs%jcell >=1 .and. pobs%jcell <= grid%ny .and. &
               pobs%kcell >=1 .and. pobs%kcell <= grid%nz) then
              !--- note that there should be no limitation on tau (tau_huge) in this routine (2020.11.08).
-             call raytrace_to_edge_car(pobs,grid,tau_dust)
+             !--- the optical depth through the medium of the run (Cartesian, clump or AMR).
+             call locate_medium_cell(pobs)
+             call raytrace_to_edge(pobs,grid,tau_dust)
              observer(i)%tau(ix,iy) = tau_dust
           endif
        endif
@@ -177,11 +179,11 @@ contains
   character(len=*), optional, intent(in) :: suffix
   !--------------------
   type(io_file_type) :: file
-  integer            :: status=0
-  character(len=128) :: filename1, filename_end
+  integer            :: status
+  character(len=:), allocatable :: filename1, filename_end
   real(real64)       :: cd1_1, cd1_2, cd2_1, cd2_2
   real(real64)       :: crpix1, crpix2, crval1, crval2
-  integer            :: equinox = 2000
+  integer, parameter :: equinox = 2000
 
   if (present(suffix)) then
      filename_end = trim(suffix)
@@ -190,9 +192,11 @@ contains
   endif
 
   !--- Initialize output file name.
-  filename1 = trim(get_base_name(filename))//'_tau'//trim(filename_end)//trim(io_file_extension(par%file_format))
+  filename1 = output_stem(filename)//'_tau'//filename_end//trim(io_file_extension(par%file_format))
 
-  call io_open_new(file,trim(filename1),status)
+  status = 0
+  call io_open_new(file,filename1,status)
+  if (status /= 0) error stop 'Cannot create output file '//filename1
 
   !--- write Images for dust optical depth
   call io_append_image(file,obs%tau,status,bitpix=par%out_bitpix)

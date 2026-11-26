@@ -9,28 +9,30 @@ contains
                          scan_nt, scan_tlist, scan_s, scan_taumax_ref
   use qmc_mod,     only : qmc_setup
   use sources_mod, only : setup_sources
+  use reflection_mod, only : reflected_axis, point_images
+  use read_generic_amr_mod, only : amr_box_length
   use mpi
+  use parameter_input_mod, only : parameter_group, check_character_keys
   implicit none
 
 ! local variables
-  character(len=128) :: model_infile, arg
+  character(len=:), allocatable :: model_infile
+  character(len=256) :: msg
   integer :: unit, ierr, status
+  logical :: amr_input
 
-!--- Read in parameters from params.par using namelist command
+!--- The input file holds one namelist group, &parameters.
   namelist /parameters/ par
 
-! read parameters
-  if (command_argument_count() >= 1) then
-     call get_command_argument(1, model_infile)
-  else
-     call get_command_argument(0, arg)
-     write(*,*) 'Usage: ',trim(arg),' input_file.'
-     stop
-  endif
+  if (command_argument_count() < 1) error stop 'Usage: '//command_argument(0)//' input_file'
+  model_infile = command_argument(1)
 
-  ! newunit specifier is instrodueced in Fortran 2008.
-  open(newunit=unit,file=trim(model_infile),status='old')
-  read(unit,parameters)
+  open(newunit=unit,file=model_infile,status='old',action='read',iostat=status,iomsg=msg)
+  if (status /= 0) error stop 'Cannot open input file '//model_infile//': '//trim(msg)
+  call parameter_group(unit, model_infile)
+  read(unit,parameters,iostat=status,iomsg=msg)
+  if (status /= 0) error stop 'Input file '//model_infile//', group &parameters: '//trim(msg)
+  call check_character_keys(model_infile)
   close(unit)
 
   par%nprint = par%no_print
@@ -39,7 +41,18 @@ contains
 
   par%nphotons   = par%no_photons
   par%nscatt_tot = 0.0_wp
-  if (par%nx == 1 .or. par%ny == 1 .or. par%nz == 1) par%xyz_symmetry = .false.
+
+  !--- AMR: the box of the mesh replaces the input box before anything uses it
+  !--- (the area and luminosity of a composed external field in setup_compose).
+  !--- The Cartesian rewrites below (sphere or cylinder box from rmax) do not
+  !--- apply to AMR: the domain is the mesh box, and a given rmax keeps its
+  !--- meaning as a source radius.
+  amr_input = par%use_amr_grid .or. trim(par%grid_type) == 'amr'
+  if (amr_input .and. trim(par%amr_type) /= 'ramses' .and. len_trim(par%amr_file) > 0) then
+     par%xmax = 0.5_wp*amr_box_length(trim(par%amr_file))
+     par%ymax = par%xmax
+     par%zmax = par%xmax
+  endif
 
   !--- 2024.05.08/2023.10.14
   if (trim(par%source_geometry(1:12)) == 'external_cyl' .and. par%rmax < 0.0_wp) then
@@ -53,7 +66,7 @@ contains
   endif
 
   !--- Cylinderical Geometry
-  if (par%geometry == 'cylinder') then
+  if (.not. amr_input .and. par%geometry == 'cylinder') then
      if (par%rmax < 0.0_wp) par%rmax = maxval([par%xmax, par%ymax])
      if (par%nr > 1) then
         par%nx = par%nr
@@ -66,7 +79,7 @@ contains
 
   !--- Spherical Geometry
   ! if rmax > 0 and geometry is not a cyliner, then the system is regarded as a sphere.
-  if (par%rmax > 0.0_wp .and. trim(par%geometry) /= 'cylinder') then
+  if (.not. amr_input .and. par%rmax > 0.0_wp .and. trim(par%geometry) /= 'cylinder') then
      if (len_trim(par%geometry)==0) par%geometry = 'sphere'
      par%xmax = par%rmax
      par%ymax = par%rmax
@@ -92,6 +105,10 @@ contains
   call MPI_COMM_RANK(mpar%hostcomm, mpar%h_rank, ierr)
   call MPI_COMM_SPLIT(MPI_COMM_WORLD, mpar%h_rank, mpar%p_rank, mpar%SAME_HRANK_COMM, ierr)
   call MPI_COMM_SIZE(mpar%SAME_HRANK_COMM, mpar%SAME_HRANK_NPROC, ierr)
+  !--- The master-slave scheme needs at least one worker besides the master
+  !--- (with one process the master waits forever); a single process computes
+  !--- its photons itself.
+  if (mpar%nproc == 1) par%use_master_slave = .false.
   if (par%use_shared_memory) then
      par%use_shared_memory = .false.
      write(*,'(a)') 'par%use_shared_memory = .true. is not allowed.'
@@ -105,28 +122,44 @@ contains
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: amr_type = ''ramses'' is not read directly; convert with '// &
            'python/AMR_grid/convert_ramses_to_generic.py first.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%amr_file) == 0) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: grid_type=''amr'' requires par%amr_file.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
   endif
   if (trim(par%grid_type) == 'clump') then
      if (par%rmax <= 0.0_wp) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%rmax > 0 (sphere radius).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (par%clump_radius <= 0.0_wp) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%clump_radius > 0.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%clump_input_file) == 0 .and. par%clump_N_clumps <= 0 .and. &
          par%clump_f_vol <= 0.0_wp .and. par%clump_f_cov <= 0.0_wp) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: clump medium requires one of clump_N_clumps / clump_f_vol / clump_f_cov (or clump_input_file).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
+  endif
+
+  !--- Reflection (reflection_mod): the input describes the fundamental domain
+  !--- and the transport uses the full grid reconstructed from it, with open
+  !--- faces. The flags are cleared once the reflected axes are recorded, so no
+  !--- routine applies a reflecting boundary.
+  reflected_axis = [par%xyz_symmetry, par%xyz_symmetry, par%xyz_symmetry .or. par%z_symmetry]
+  if ((any(reflected_axis) .or. par%xy_periodic) .and. trim(par%grid_type) /= 'car') &
+     error stop 'xyz_symmetry, z_symmetry and xy_periodic require the Cartesian grid (par%grid_type = ''car'')'
+  if (par%xyz_symmetry .and. par%xy_periodic) &
+     error stop 'xyz_symmetry and xy_periodic cannot be combined: they set different boundaries on the x and y faces'
+  call check_source_scales()
+  if (any(reflected_axis)) then
+     call check_fundamental_sources()
+     par%xyz_symmetry = .false.
+     par%z_symmetry   = .false.
   endif
 
   if (len_trim(par%scatt_mat_file) == 0) par%use_stokes = .false.
@@ -140,8 +173,7 @@ contains
      if (par%use_stokes) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: scan (use_ag_list / use_tau_list) is incompatible with par%use_stokes (Henyey-Greenstein path only).'
-        call MPI_FINALIZE(ierr)
-        stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      !--- (tau scan + external illumination is now supported: the external
      !--- direct peel writes the tau-axis direct image; see external_radiation.f90.)
@@ -179,19 +211,19 @@ contains
      if (par%use_stokes) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%launch_sequence=''sobol'' is incompatible with par%use_stokes.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (par%use_ag_list .or. par%use_tau_list) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%launch_sequence=''sobol'' is incompatible with the (a,g)/tau scans '// &
            '(use_ag_list / use_tau_list).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%radiation_angular_PDF_file) > 0) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%launch_sequence=''sobol'' does not support an anisotropic external '// &
            'field (par%radiation_angular_PDF_file).'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
      call qmc_setup(par%qmc_seed)
      if (mpar%p_rank == 0) then
@@ -202,7 +234,7 @@ contains
      if (mpar%p_rank == 0) write(*,'(3a)') &
         'ERROR: par%launch_sequence = ''', trim(par%launch_sequence), &
         ''' (use ''random'' or ''sobol'').'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   end select
 
   select case(trim(par%distance_unit))
@@ -218,54 +250,48 @@ contains
         par%distance2cm = kpc2cm
   end select
 
-  !--- multiple internal source components (par%nsource > 1) and the
+  !--- the source catalog (listed_sources: nsource > 1 or a populated entry 1) and the
   !--- composition of an internal source with an external field.  Both run
   !--- after par has been fully rewritten (geometry, rmax, distance2cm), and
   !--- setup_sources runs first because setup_compose reads the internal
   !--- luminosity it leaves in par%luminosity.
-  if (par%nsource > 1) call setup_sources()
+  if (listed_sources()) call setup_sources()
+  !--- a single point source off a reflection plane stands for its images too,
+  !--- each with the luminosity given (listed points: setup_sources).
+  if (.not. listed_sources() .and. is_point_source(par%source_geometry)) &
+     par%luminosity = par%luminosity*point_images(par%xs_point, par%ys_point, par%zs_point)
   call setup_compose()
 
+  !--- Output names. Without par%out_file the outputs are named after the input
+  !--- file and written in the launch directory. A given par%out_file keeps its
+  !--- directory: par%base_name is par%out_file without its extension, and every
+  !--- derived output (observer, Stokes, sightline and clump files) is named
+  !--- from it, so all outputs of a run land in that directory.
   if (len_trim(par%out_file) == 0) then
-     par%base_name = trim(get_base_input_name(model_infile))
+     call check_name_capacity('par%base_name', get_base_input_name(model_infile), len(par%base_name))
+     par%base_name = get_base_input_name(model_infile)
+     call check_name_capacity('par%out_file', trim(par%base_name)//'_obs'//trim(io_file_extension(par%file_format)), &
+        len(par%out_file))
      par%out_file  = trim(par%base_name)//'_obs'//trim(io_file_extension(par%file_format))
   else
-     par%base_name = trim(get_base_name(trim(par%out_file)))
+     par%base_name = output_stem(trim(par%out_file))
      !--- par%file_format is authoritative. If par%out_file carries a different
-     !    extension than par%file_format implies, rewrite the extension
-     !    (preserving the directory prefix) and warn the user. This avoids the
-     !    silent mismatch where the main file would land in one format and
-     !    derived files (peeloff, sightline, ...) in another, since the
-     !    derived names always use par%file_format.
+     !    extension than par%file_format implies, replace the extension
+     !    (keeping the directory) and warn the user. This avoids the silent
+     !    mismatch where the main file would land in one format and derived
+     !    files (Stokes, sightline, ...) in another, since the derived names
+     !    always use par%file_format.
      block
-       character(len=128) :: expected_ext, current_ext, dir_part, new_out_file
-       integer :: idir, lo
-       expected_ext = io_file_extension(par%file_format)
-       lo           = len_trim(par%out_file)
-       current_ext  = ''
-       if (lo >= 8) then
-          if (par%out_file(lo-7:lo) == '.fits.gz') current_ext = '.fits.gz'
-       endif
-       if (trim(current_ext) == '' .and. lo >= 5) then
-          if (par%out_file(lo-4:lo) == '.hdf5') current_ext = '.hdf5'
-          if (par%out_file(lo-4:lo) == '.fits') current_ext = '.fits'
-       endif
-       if (trim(current_ext) == '' .and. lo >= 3) then
-          if (par%out_file(lo-2:lo) == '.h5') current_ext = '.h5'
-       endif
-       if (trim(current_ext) /= trim(expected_ext)) then
-          idir = index(par%out_file, '/', back=.true.)
-          if (idir > 0) then
-             dir_part = par%out_file(1:idir)
-          else
-             dir_part = ''
-          endif
-          new_out_file = trim(dir_part)//trim(par%base_name)//trim(expected_ext)
+       character(len=:), allocatable :: expected_ext, new_out_file
+       expected_ext = trim(io_file_extension(par%file_format))
+       if (trim(par%out_file) /= trim(par%base_name)//expected_ext) then
+          new_out_file = trim(par%base_name)//expected_ext
+          call check_name_capacity('par%out_file', new_out_file, len(par%out_file))
           if (mpar%p_rank == 0) then
              write(*,'(a)')  '---'
              write(*,'(4a)') 'WARNING: par%out_file (', trim(par%out_file), &
                   ') does not match par%file_format = ', trim(par%file_format)
-             write(*,'(2a)') '         Overriding par%out_file to: ', trim(new_out_file)
+             write(*,'(2a)') '         Overriding par%out_file to: ', new_out_file
              write(*,'(a)')  '         (set par%file_format explicitly to suppress this warning.)'
              write(*,'(a)')  '---'
           endif
@@ -286,7 +312,105 @@ contains
   endif
 
   return
+  contains
+  subroutine check_name_capacity(key, name, capacity)
+  !--- Stops when a composed output name does not fit its key.
+  character(len=*), intent(in) :: key, name
+  integer,          intent(in) :: capacity
+  if (len_trim(name) <= capacity) return
+  write(msg,'(a,i0,a,i0,a)') ' has ',len_trim(name),' characters; the capacity of the key is ',capacity, &
+     ' (set a shorter par%out_file or rename the input file)'
+  error stop 'Output name too long for '//key//': '//trim(name)//trim(msg)
+  end subroutine check_name_capacity
+  function command_argument(i) result(argument)
+  !--- Command argument i at its full length.
+  integer, intent(in) :: i
+  character(len=:), allocatable :: argument
+  integer :: n, status
+  call get_command_argument(i, length=n, status=status)
+  if (status /= 0) then
+     write(msg,'(a,i0,a,i0)') 'Cannot retrieve command argument ',i,': status ',status
+     error stop trim(msg)
+  endif
+  allocate(character(len=n) :: argument)
+  if (n > 0) call get_command_argument(i, argument, status=status)
+  if (status /= 0) then
+     write(msg,'(a,i0,a,i0)') 'Cannot retrieve command argument ',i,': status ',status
+     error stop trim(msg)
+  endif
+  end function command_argument
   end subroutine read_input
+  !---------------------------------------
+  logical function is_point_source(geometry)
+  !--- gen_photon emits from (xs_point,ys_point,zs_point) for every
+  !--- source_geometry other than the extended and external ones.
+  character(len=*), intent(in) :: geometry
+  select case (trim(geometry))
+  case ('uniform', 'uniform_xy', 'gaussian', 'exponential', 'external_cyl', 'external_sph', 'external_rec')
+     is_point_source = .false.
+  case default
+     is_point_source = .true.
+  end select
+  end function is_point_source
+  !---------------------------------------
+  subroutine check_source_scales()
+  !--- The vertical scale height of a Gaussian or exponential source layer must
+  !--- be finite and positive (the single-source default is NaN, the listed
+  !--- default -999).
+  use define
+  use utility, only : is_finite
+  integer :: i
+  if (trim(par%source_geometry(1:8)) == 'external') return
+  if (.not. listed_sources()) then
+     select case (trim(par%source_geometry))
+     case ('gaussian', 'exponential')
+        if (.not. is_finite(par%source_zscale)) error stop &
+           'par%source_zscale must be finite and positive for a '//trim(par%source_geometry)//' source'
+        if (.not. (par%source_zscale > 0.0_wp)) error stop &
+           'par%source_zscale must be finite and positive for a '//trim(par%source_geometry)//' source'
+     end select
+  else
+     do i = 1, min(par%nsource, MAX_SRC)
+        select case (trim(par%src_geometry(i)))
+        case ('gaussian', 'exponential')
+           if (.not. is_finite(par%src_zscale(i))) error stop &
+              'par%src_zscale must be finite and positive for a '//trim(par%src_geometry(i))//' source'
+           if (.not. (par%src_zscale(i) > 0.0_wp)) error stop &
+              'par%src_zscale must be finite and positive for a '//trim(par%src_geometry(i))//' source'
+        end select
+     enddo
+  endif
+  end subroutine check_source_scales
+  !---------------------------------------
+  subroutine check_fundamental_sources()
+  !--- Under reflection a point source is given in the fundamental domain
+  !--- (x, y >= 0 under xyz_symmetry, z >= 0); its images are created with the
+  !--- same luminosity. A point outside the domain stops the run.
+  use define
+  use utility, only : is_finite
+  real(wp) :: lower(3), upper(3), position(3)
+  integer  :: i
+  upper    = [par%xmax, par%ymax, par%zmax]
+  lower    = -upper
+  lower(3) = 0.0_wp
+  if (par%xyz_symmetry) lower(1:2) = 0.0_wp
+  if (.not. listed_sources()) then
+     if (trim(par%source_geometry(1:8)) == 'external') return
+     if (.not. is_point_source(par%source_geometry)) return
+     position = [par%xs_point, par%ys_point, par%zs_point]
+     if (.not. all(is_finite(position)) .or. any(position < lower) .or. any(position > upper)) &
+        error stop 'Under reflection the point source must lie in the fundamental domain '// &
+                   '(z >= 0; also x, y >= 0 under xyz_symmetry)'
+  else
+     do i = 1, min(par%nsource, MAX_SRC)
+        if (trim(par%src_geometry(i)) /= 'point') cycle
+        position = [par%src_x(i), par%src_y(i), par%src_z(i)]
+        if (.not. all(is_finite(position)) .or. any(position < lower) .or. any(position > upper)) &
+           error stop 'Under reflection the source list must hold sources of the fundamental domain only '// &
+                      '(z >= 0; also x, y >= 0 under xyz_symmetry)'
+     enddo
+  endif
+  end subroutine check_fundamental_sources
   !---------------------------------------
   subroutine setup_scattering_matrix(scatt_mat_file)
   use define
@@ -375,9 +499,7 @@ contains
   !--- procedure pointer for raytrace routine
   raytrace_to_edge => raytrace_to_edge_car
 
-  if (par%xyz_symmetry) then
-     raytrace_to_tau => raytrace_to_tau_car_xyzsym
-  else if (par%xy_periodic) then
+  if (par%xy_periodic) then
      if (par%nx == 1 .and. par%ny == 1) then
         raytrace_to_tau => raytrace_to_tau_car_zonly
      else
@@ -473,13 +595,13 @@ contains
   if (par%use_stokes) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: composing an internal source with an external field is not supported with par%use_stokes.'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
   if (par%use_ag_list .or. par%use_tau_list) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: composing an internal source with an external field is not supported with the '// &
         '(a,g)/tau scans (use_ag_list / use_tau_list).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- resolve the external-field boundary geometry (default from geometry/rmax).
@@ -497,17 +619,17 @@ contains
      if (.not. (par%rmax > 0.0_wp)) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: par%ext_geometry = ''sph'' requires par%rmax > 0.'
-        call MPI_FINALIZE(ierr);  stop
+        call MPI_FINALIZE(ierr);  stop 1
      endif
   case ('cyl', 'rec')
      !--- ok (quasi-random entry mappings exist for all three boundaries)
   case default
      if (mpar%p_rank == 0) write(*,'(3a)') &
         'ERROR: par%ext_geometry = ''', trim(par%ext_geometry), ''' (use ''sph'', ''cyl'', or ''rec'').'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   end select
 
-  !--- internal luminosity (already fixed by setup_sources when nsource > 1).
+  !--- internal luminosity (already fixed by setup_sources for a source catalog).
   L_int = par%luminosity
 
   !--- external luminosity L_ext = pi * J * A_surface.
@@ -516,7 +638,7 @@ contains
   if (.not. (L_ext > 0.0_wp)) then
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: composed external luminosity L_ext = pi*J*A is not positive (check par%ext_intensity).'
-     call MPI_FINALIZE(ierr);  stop
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   L_tot          = L_int + L_ext

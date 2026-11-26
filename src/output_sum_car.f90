@@ -2,6 +2,7 @@ module output_sum
   use define
   use mpi
   use memory_mod
+  use compose_mod, only : ext_surface_area
 contains
 !--------------------------------------------------------------
   subroutine output_reduce(grid)
@@ -41,22 +42,17 @@ contains
   implicit none
   type(grid_type), intent(inout) :: grid
   !--- local variable
-  real(kind=wp) :: scale_factor, lum_fac
+  real(kind=wp) :: scale_factor
   integer :: k
 
+  !--- intensity normalization: the image in units of the incident mean
+  !--- intensity, i.e. normalized by the luminosity pi*A of a unit field
+  !--- entering through the boundary area A (compose_mod).
   if (par%output_normalization(1:9) == 'intensity') then
       select case(trim(par%source_geometry))
-      case ('external_sph')
-         lum_fac        = fourpi*par%rmax**2 * pi
-         par%luminosity = lum_fac * par%distance2cm**2
-      case ('external_cyl')
-         lum_fac        = (2.d0*pi*par%rmax**2 + 2.d0*pi*par%rmax*2.d0*par%zmax) * pi
-         par%luminosity = lum_fac * par%distance2cm**2
-      case ('external_rec')
-         lum_fac        = 8.d0* (par%xmax*par%ymax + par%ymax*par%zmax + par%zmax*par%xmax) * pi
-         par%luminosity = lum_fac * par%distance2cm**2
+      case ('external_sph', 'external_cyl', 'external_rec')
+         par%luminosity = pi*ext_surface_area(par%source_geometry(10:12))
       case default
-         lum_fac        = 1.d0
          par%output_normalization = 'luminosity'
       end select
   endif

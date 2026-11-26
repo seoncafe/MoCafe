@@ -30,7 +30,10 @@ contains
      Lx = 2.0_wp*par%xmax*par%distance2cm
      Ly = 2.0_wp*par%ymax*par%distance2cm
      Lz = 2.0_wp*par%zmax*par%distance2cm
-     A_surf = 2.0_wp*(Lx*Ly + Ly*Lz + Lx*Lz)
+     !--- under xy_periodic the box is one period of an infinite slab, bounded
+     !--- by its two z faces only.
+     A_surf = 2.0_wp*Lx*Ly
+     if (.not. par%xy_periodic) A_surf = A_surf + 2.0_wp*(Ly*Lz + Lx*Lz)
   case ('cyl')
      Lz = 2.0_wp*par%zmax*par%distance2cm
      A_surf = twopi*par%rmax*par%distance2cm*Lz + twopi*(par%rmax*par%distance2cm)**2

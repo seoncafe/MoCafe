@@ -405,7 +405,7 @@ contains
     character(len=*),      intent(in)  :: fname
     integer,             intent(inout) :: status
     integer(hid_t) :: file_id, fcpl_id
-    integer :: ierr, ios, tmp_unit
+    integer :: ierr, ierr_close, ios, tmp_unit
 
     call hdf5_init(status)
     if (status /= 0) return
@@ -427,7 +427,9 @@ contains
     else
        call h5fcreate_f(trim(fname), H5F_ACC_TRUNC_F, file_id, ierr)
     endif
-    call h5pclose_f(fcpl_id, ierr)
+    !--- the status of h5fcreate_f decides; closing the property list must not
+    !--- overwrite it.
+    call h5pclose_f(fcpl_id, ierr_close)
     if (ierr /= 0) then
        status = HDF5_ERR_BACKEND
        return

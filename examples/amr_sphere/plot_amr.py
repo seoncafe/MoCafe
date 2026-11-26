@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate and inspect the MoCafe AMR dust-sphere examples (run after run.sh).
 
-Prints integrated-flux comparisons of the AMR runs against the homogeneous
+Prints integrated-flux comparisons (image sum times pixel solid angle) of the AMR runs against the homogeneous
 Cartesian reference, and saves a scattered-light montage (amr_montage.png).
 """
 import os
@@ -27,6 +27,21 @@ def sec(stem, s):
     return None
 
 
+def flux(stem, s):
+    """Image sum times the pixel solid angle: the flux, independent of the
+    pixel size (the Cartesian and AMR runs choose their fields of view
+    separately: from par%rmax for the sphere, from the box corners for AMR)."""
+    fn = stem + ".fits.gz"
+    if not os.path.exists(fn):
+        return None
+    with fits.open(fn) as h:
+        for hd in h:
+            if hd.name == s and hd.data is not None:
+                omega = np.radians(hd.header["CD1_1"]) * np.radians(hd.header["CD2_2"])
+                return float(np.sum(hd.data, dtype=float)) * omega
+    return None
+
+
 def validate():
     ref = {s: sec("smooth_ref", s) for s in ("Scattered", "Direct", "Direct0")}
     if ref["Scattered"] is None:
@@ -37,7 +52,7 @@ def validate():
             continue
         print(f"=== {stem} vs smooth_ref ===")
         for s in ("Scattered", "Direct", "Direct0"):
-            a, b = ref[s].sum(), sec(stem, s).sum()
+            a, b = flux("smooth_ref", s), flux(stem, s)
             rel = (b - a) / a * 100 if a != 0 else 0.0
             print(f"  {s:10s} ref={a:.5e} amr={b:.5e} rel={rel:+.3f}%")
 

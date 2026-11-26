@@ -276,10 +276,8 @@ contains
   if (allocated(sinb)) deallocate(sinb)
   if (allocated(sing)) deallocate(sing)
 
-  !--- let's do not consider xyz_symmetry condition. (2017-08-19)
-  !--- later, the xyz_symmetry condition will be implemented.
-  !--- for a goemetry with xyz_symmetry, the peeling-off technique can be used only for special cases.
-  par%xyz_symmetry = .false.
+  !--- Observer rays traverse the full Cartesian grid reconstructed from the
+  !--- fundamental cells under reflection (reflection_mod).
   end subroutine observer_create
   !-----------------
   subroutine observer_destroy()

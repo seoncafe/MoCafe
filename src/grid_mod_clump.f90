@@ -47,9 +47,6 @@ contains
   if (par%nx < 1) par%nx = 11
   if (par%ny < 1) par%ny = 11
   if (par%nz < 1) par%nz = 11
-  par%xyz_symmetry = .false.
-  par%xy_periodic  = .false.
-  par%z_symmetry   = .false.
 
   !--- Initialize clumps FIRST: this consumes the system-level target
   !    (par%taumax / par%tauhomo) and par%distance2cm to back-solve the dust
