@@ -17,7 +17,7 @@ module allsky_mod
   implicit none
   private
   public :: raytrace_tau_segment
-  public :: allsky_on, setup_allsky, allsky_peel, allsky_reduce, allsky_write
+  public :: allsky_on, setup_allsky, allsky_peel, allsky_reduce, allsky_write, allsky_observer_distance
 
   logical :: allsky_on = .false.
   integer :: nside = 0, npix = 0, nl = 0
@@ -57,12 +57,26 @@ contains
   !--- point-source birth), 's' scattered (HG at photon%hgg), 'e' reemission
   !--- (isotropic).  The contribution is a surface brightness binned into the
   !--- HEALPix pixel of the sky direction the light comes from (observer->event).
-  subroutine allsky_peel(photon, grid, kind)
+  !--- distance from a point to the interior all-sky observer (huge when the
+  !--- all-sky observer is off).
+  real(kind=wp) function allsky_observer_distance(x, y, z) result(d)
+  implicit none
+  real(kind=wp), intent(in) :: x, y, z
+  d = huge(1.0_wp)
+  if (allsky_on) d = sqrt((obsx-x)**2 + (obsy-y)**2 + (obsz-z)**2)
+  end function allsky_observer_distance
+
+  !---------------------------------------------------------------
+  !--- kind 's' scattering (HG), 'd'/'e' isotropic emission; with normal
+  !--- present, the emission follows the outward exit law of the thermal MRW.
+  subroutine allsky_peel(photon, grid, kind, normal)
   use scan_mod, only : hg_kernel
+  use mrw_mod,  only : mrw_exit_density
   implicit none
   type(photon_type), intent(in) :: photon
   type(grid_type),   intent(in) :: grid
   character(len=1),  intent(in) :: kind
+  real(kind=wp),     intent(in), optional :: normal(3)
   type(photon_type) :: pobs
   real(kind=wp) :: dx,dy,dz,r2,r,tau,cosa,peel,wgt
   integer :: ipix
@@ -86,6 +100,8 @@ contains
   case default    ! 'd' or 'e': isotropic
      peel = 1.0_wp/fourpi
   end select
+  if (present(normal)) peel = mrw_exit_density(normal(1)*pobs%kx + normal(2)*pobs%ky + normal(3)*pobs%kz)
+  if (peel <= 0.0_wp) return
 
   !--- HEALPix pixel of the incoming sky direction (observer -> event = -pobs%k).
   call vec2pix(nside, -pobs%kx, -pobs%ky, -pobs%kz, ipix)

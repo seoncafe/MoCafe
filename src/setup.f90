@@ -353,7 +353,14 @@ contains
         endif
      case ('bw01')
         !--- Bjorkman & Wood needs only the mixture opacity, which comes from
-        !--- the same place as the transport cross sections.
+        !--- the same place as the transport cross sections.  Its heat balance
+        !--- needs the dust column of each cell, which the clump medium does
+        !--- not carry (its cell opacity is zero; the clumps hold the dust).
+        if (trim(par%grid_type) == 'clump') then
+           if (mpar%p_rank == 0) write(*,'(a)') &
+              'ERROR: dust_emission_method=''bw01'' supports the Cartesian and AMR grids only (no clump).'
+           call MPI_FINALIZE(ierr);  stop 1
+        endif
      case default
         if (mpar%p_rank == 0) write(*,'(3a)') &
            'ERROR: par%dust_emission_method = ''', trim(par%dust_emission_method), &
@@ -362,6 +369,19 @@ contains
      end select
      if (par%luminosity <= 1.0_wp .and. mpar%p_rank == 0) write(*,'(a)') &
         'WARNING: par%luminosity <= 1; set it to the physical stellar luminosity [erg/s] for absolute dust temperatures.'
+  endif
+  !--- The modified random walk acts in the Lucy energy passes (monochromatic
+  !--- scattering walk) and in the B&W transport (thermal walk) only.
+  if (par%use_mrw .and. .not. par%use_dustemis) then
+     if (mpar%p_rank == 0) write(*,'(a)') &
+        'ERROR: par%use_mrw requires par%use_dustemis = .true. (dust_emission_method ''lucy'' or ''bw01'').'
+     call MPI_FINALIZE(ierr);  stop 1
+  endif
+  !--- The thermal walk counts events since the packet entered its cell; a
+  !--- periodic wrap can return it to the same cell index unnoticed.
+  if (par%use_mrw .and. par%xy_periodic) then
+     if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: par%use_mrw does not support par%xy_periodic.'
+     call MPI_FINALIZE(ierr);  stop 1
   endif
 
   !--- The named grain model.  It is built whenever the transport takes its

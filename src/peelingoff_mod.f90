@@ -208,22 +208,26 @@ subroutine peeling_scattered_photon_nostokes_sed(photon,grid)
   enddo
 end subroutine peeling_scattered_photon_nostokes_sed
 !--------------------------------------------------
-subroutine peeling_reemit_sed(photon,grid)
+subroutine peeling_reemit_sed(photon,grid,normal)
   use allsky_mod, only : allsky_on, allsky_peel
+  use mrw_mod,    only : mrw_exit_density
   implicit none
-  !--- Isotropic-emission peel (Bjorkman & Wood immediate reemission): the
-  !--- re-emitted packet radiates isotropically, so the observer contribution
-  !--- is (1/4pi) exp(-s_ext*tau)/r^2 * wgt, accumulated into scatt_sed at the
-  !--- packet's (new) wavelength bin.
+  !--- Emission peel (Bjorkman & Wood immediate reemission): the re-emitted
+  !--- packet radiates isotropically, so the observer contribution is
+  !--- (1/4pi) exp(-s_ext*tau)/r^2 * wgt, accumulated into scatt_sed at the
+  !--- packet's (new) wavelength bin.  With normal present (the exit of a
+  !--- thermal MRW step), the angular factor is the density of the sampled
+  !--- outward exit direction, mrw_exit_density(normal . k_obs).
   type(photon_type), intent(in) :: photon
   type(grid_type),   intent(in) :: grid
+  real(kind=wp),     intent(in), optional :: normal(3)
   type(photon_type) :: pobs
-  real(kind=wp) :: r2,r,vdet(3),wgt,tau
+  real(kind=wp) :: r2,r,vdet(3),wgt,tau,ang
   integer :: ix,iy,i,k
 
   if (.not. peel_enabled) return
   if (allsky_on) then
-     call allsky_peel(photon, grid, 'e')
+     call allsky_peel(photon, grid, 'e', normal)
      return
   endif
   do k=1, par%nobs
@@ -234,6 +238,11 @@ subroutine peeling_reemit_sed(photon,grid)
      r2      = pobs%kx*pobs%kx + pobs%ky*pobs%ky + pobs%kz*pobs%kz
      r       = sqrt(r2)
      pobs%kx = pobs%kx/r;  pobs%ky = pobs%ky/r;  pobs%kz = pobs%kz/r
+     ang = 1.0_wp/fourpi
+     if (present(normal)) then
+        ang = mrw_exit_density(normal(1)*pobs%kx + normal(2)*pobs%ky + normal(3)*pobs%kz)
+        if (ang <= 0.0_wp) cycle
+     endif
      do i=1,3
         vdet(i) = observer(k)%rmatrix(i,1) * pobs%kx + &
                   observer(k)%rmatrix(i,2) * pobs%ky + &
@@ -243,7 +252,7 @@ subroutine peeling_reemit_sed(photon,grid)
      iy = floor(atan2(-vdet(2),vdet(3))*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
      if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
         call raytrace_to_edge(pobs,grid,tau)
-        wgt = photon%wgt/(fourpi*r2) * exp(-photon%s_ext*tau)
+        wgt = photon%wgt*ang/r2 * exp(-photon%s_ext*tau)
         observer(k)%scatt_sed(ix,iy,photon%il) = observer(k)%scatt_sed(ix,iy,photon%il) + wgt
      endif
   enddo

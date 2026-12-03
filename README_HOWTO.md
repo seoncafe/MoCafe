@@ -50,8 +50,10 @@ make DEBUG=1                        # checked/traceback flags
 ```
 
 The compiler is auto-selected `mpiifort → mpiifx → mpif90`.  The build always
-passes `-cpp -DMPI` and (default) `-DHDF5`.  When adding a `.f90` file, append
-it to `OBJSB` in the `Makefile` in dependency order.
+passes `-cpp -DMPI` and (default) `-DHDF5`.  Module dependencies are generated
+from the `use` statements (`fortran_deps.awk` writes `src/deps.mk`), so a
+parallel build (`make -j8 main`) works and a changed module rebuilds its
+users.  When adding a `.f90` file, add its `.o` to `OBJS` in the `Makefile`.
 
 ### Run
 
@@ -498,13 +500,50 @@ array index *j*−1).  Works on **both the Cartesian grid and the AMR octree**
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `use_mrw` | `.false.` | Diffusion step in scattering-thick cells (Min 2009; Robitaille 2010) |
-| `mrw_gamma` | 2.0 | Trigger threshold on the nearest-wall scattering optical depth |
+| `use_mrw` | `.false.` | Diffusion step in optically thick cells (Min 2009; Robitaille 2010) |
+| `mrw_gamma` | 2.0 | Trigger threshold on the nearest-wall optical depth (see below) |
 
-Used in the Lucy energy passes.  The Lucy transport also applies Russian
-roulette so high-albedo, high-τ clouds do not diffuse forever.  MRW is
-correct in absorbing dust (it triggers rarely there); its speedup is large
-only when individual cells are very thick (τ_cell ≫ 1) and near-pure-scattering.
+Requires `use_dustemis`; not available with `xy_periodic`.  It acts in two
+places:
+
+* **Lucy energy passes** (monochromatic scattering walk).  The trigger is the
+  transport scattering optical depth (1−g)σR₀ at the packet wavelength;
+  absorption decays the packet weight along the diffusion path and is
+  tallied in J_λ.  The Lucy transport also applies Russian roulette so
+  high-albedo, high-τ clouds do not diffuse forever.  Its speedup is large
+  only when cells are very thick and nearly pure-scattering.
+* **Bjorkman & Wood transport** (thermal walk).  After a packet has had 30
+  events, one of them a reemission, in its cell, absorptions, reemissions,
+  and scatterings are replaced by one diffusion step to the surface of a
+  sphere inside the cell.  The diffusion coefficient and the heating use
+  the dB_λ/dT-weighted means of the transport extinction s_ext(1−a g) and of
+  the absorption at the cell temperature.  The path is the first-passage
+  diffusion path plus a boundary correction (17/24) R, from the Eddington
+  approximation to the mean exit cosine.  The packet keeps its
+  energy and leaves outward (p(μ) ∝ μ(1+3μ/2)) with a wavelength drawn from
+  dB_λ/dT; the exit, not the event that started the step, is peeled to the
+  observers.  The sphere never contains the all-sky observer.  A step is taken only if the sphere
+  is thick (R₀ρχ̄ > `mrw_gamma`), at most 1% of the dB/dT weight sees
+  optical depth below 1 across it, and at least 10 absorptions are
+  expected.  The radius is reduced so that one step raises the cell
+  temperature by more than 2% with probability at most 1% under the
+  sampled path law.  In cold cells (small mean IR opacity) the walk seldom
+  triggers.  For grey dust use `mrw_gamma` ≳ 10; a grey 3D test agreed with
+  the run without MRW to 0.03% in total absorbed power.  For non-grey dust
+  the step underestimates the deposit.  Resolved walks in a single
+  astrodust sphere at fixed temperature give −36%/−23% at 144 K,
+  −18%/−13% at 309 K, and −7%/−5.5% at 480 K for sphere optical radii
+  10/30, and at 50–309 K their exit spectrum is redder than the dB/dT exit
+  of the step.  For non-grey dust use `mrw_gamma` ≥ 30.  In a 3D test (an
+  astrodust sphere of τ_V = 3×10⁴ with cells of 84–480 K, 4000 packets, two
+  seeds) γ = 30 changed the total absorbed power by −1.4% and the
+  radial-bin mean temperatures by at most 0.6%, in 52 min against 113 min
+  without MRW on 32 ranks; γ = 10 gave −9.0% and about −2% in the
+  temperatures at r ≈ 1–3 cells from the center.  The run log reports the
+  steps taken, why attempts were declined, and the fraction of the total
+  absorbed power deposited by MRW steps, including repeated absorption.
+  To measure the change in total heating for a model, compare with a run
+  using `use_mrw = .false.`.
 
 ### Minimal example
 

@@ -721,20 +721,81 @@ the disk.  It carries the standard HEALPix keywords (\code{PIXTYPE},
 \toprule
 \textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
 \midrule \endhead
-use\_mrw           & .false. & Diffusion step in scattering-thick cells\\
-mrw\_gamma         & 2.0     & Trigger threshold on the nearest-wall scattering optical depth\\
+use\_mrw           & .false. & Diffusion step in optically thick cells\\
+mrw\_gamma         & 2.0     & Trigger threshold on the nearest-wall optical depth\\
 \bottomrule
 \end{longtable}
-In a cell whose nearest-wall \emph{scattering} optical depth exceeds
-\pp{mrw\_gamma}, MoCafe replaces the many small steps with a single diffusion
+The MRW requires \pp{use\_dustemis} and is not available with \pp{xy\_periodic}.
+It acts in the Lucy energy passes and in the Bjorkman \& Wood transport.
+
+\paragraph{Lucy energy passes.} In a cell whose nearest-wall \emph{transport scattering}
+optical depth $(1-g)\sigma R_0$ exceeds \pp{mrw\_gamma}, MoCafe replaces the many small steps with a single diffusion
 step to the inscribed-sphere surface (Min et al.~2009; Robitaille~2010): it
 samples the total path length inside the sphere from the diffusion
 first-passage distribution, deposits the absorption-weighted path into the
 $J_\lambda$ tally, and decays the weight by $\exp(-\alpha_{\rm abs}\,c t)$.  The
 Lucy transport also applies Russian roulette so high-albedo, high-$\tau$ clouds
-do not diffuse indefinitely.  MRW is exact in absorbing dust (where it triggers
+do not diffuse indefinitely.  MRW is valid in absorbing dust (where it triggers
 rarely); its speed-up is large only when individual cells are very thick
 ($\tau_{\rm cell}\gg 1$) and nearly pure-scattering.
+
+\paragraph{Bjorkman \& Wood transport.} A packet that has had 30 events in its
+cell, at least one a reemission, may replace its absorptions, reemissions,
+and scatterings by one diffusion step to the surface of a sphere of radius
+$R\le R_0$ inside the cell (Min et al.~2009; Robitaille 2010, 2015). A BW
+packet is reemitted with $p(\nu)\propto\kappa_\nu\,\partial B_\nu/\partial T$,
+keeps $\nu$ through coherent scatterings, and travels $1/(\rho\kappa_\nu)$
+before the next absorption, so its spectral path occupancy is
+$w_\nu\propto\partial B_\nu/\partial T$. With the transport extinction
+$\chi_{\rm tr}=\kappa+(1-g)\sigma$,
+\[
+ D=\frac{1}{3\rho\,\langle\chi_{\rm tr}^{-1}\rangle_w^{-1}},\qquad
+ \Delta E = L_{\rm packet}\,\rho\langle\kappa\rangle_w\, S,\qquad
+ S=-\ln y\,\frac{R^2}{\pi^2 D}+R\,E[\mu] ,
+\]
+where $y$ is drawn from the first-passage distribution. For a grey medium
+$E[S]=\chi_{\rm tr}R^2/2+R\,E[\mu]$ exactly, with $\mu$ the exit cosine;
+$R\,E[\mu]$ is the boundary term of this identity (of order $R$, not the
+last flight, which is of order a mean free path). The code takes
+$E[\mu]=17/24$ from the exit law below, an approximation to the true mean
+exit cosine (0.72--0.73 in resolved grey walks at
+$\chi_{\rm tr}R=10$--30). Using the mean keeps the deposit,
+and hence the exit wavelength, independent of the exit direction. The packet keeps its
+energy, the cell temperature is updated from the deposit, and the packet
+leaves outward with $p(\mu)\propto\mu(1+3\mu/2)$ (the emergent distribution of
+the Milne problem in the Eddington approximation) and a wavelength drawn from
+$\partial B_\lambda/\partial T$ at the new temperature. The exit is peeled to
+the observers with that angular density; the event that started the step is
+not peeled, since every escape crosses the sphere. The sphere never contains
+the all-sky observer. A step is taken only if
+$\rho\langle\chi_{\rm tr}^{-1}\rangle_w^{-1}R>\pp{mrw\_gamma}$, at most 1\% of
+$w$ sees optical depth below 1 across the sphere, and at least 10 absorptions
+are expected; $R$ is reduced so that one step raises the cell temperature by
+more than 2\% with probability at most 1\% under the sampled path law. In cold cells the mean infrared
+opacity is small and the walk seldom triggers.
+
+For grey dust use $\pp{mrw\_gamma}\gtrsim 10$; a grey 3D test agreed with
+the run without MRW to 0.03\% in total absorbed power. For non-grey dust
+the step underestimates the deposit. Resolved walks in a single astrodust
+sphere at fixed temperature give a path longer than the diffusion path
+(by factors 1.54/1.30 at 144\,K) and a deposit error of $-36\%/-23\%$ at
+144\,K, $-18\%/-13\%$ at 309\,K, and $-7\%/-5.5\%$ at 480\,K for
+$\rho\langle\chi_{\rm tr}^{-1}\rangle_w^{-1}R=10/30$, decreasing slowly as
+the sphere grows. At 50--309\,K their exit spectrum is also redder than the
+$\partial B_\lambda/\partial T$ exit of the step (median 35 against
+22\,$\mu$m at 144\,K). A likely cause is that $w$ is the occupancy of an
+infinite medium: in a finite sphere the wavelengths at which the sphere is
+thin escape early, leaving the packets inside at the opaque wavelengths.
+For non-grey dust use $\pp{mrw\_gamma}\ge 30$. In a 3D test (an astrodust
+sphere of $\tau_V=3\times10^4$ with cells of 84--480\,K, 4000 packets, two
+seeds) $\pp{mrw\_gamma}=30$ changed the total absorbed power by $-1.4\%$
+and the radial-bin mean temperatures by at most 0.6\%, in 52 against
+113\,min without MRW on 32 ranks; $\pp{mrw\_gamma}=10$ gave $-9.0\%$ and
+about $-2\%$ in the temperatures 1--3 cells from the center. The run log
+reports the number of steps, why attempts were declined, and the fraction
+of the total absorbed power deposited by MRW steps, including repeated
+absorption. To measure the change in total heating for a model, compare
+with a run using \pp{use\_mrw}${}={}$\code{.false.}.
 
 \subsection{Dust emission on the AMR octree}\label{sec:amremission}
 The entire dust-emission suite --- SED transport, the $J_\lambda$ tally, Mode~1
@@ -1052,7 +1113,9 @@ the running absorbed power per H nucleus.
 \item Zubko, V., Dwek, E., \& Arendt, R.~G. 2004, ApJS, 152, 211 ---
       BARE-GR-S dust model.
 \item Min, M.\ et al. 2009, A\&A, 497, 155; Robitaille, T.~P. 2010, A\&A, 520,
-      A70 --- Modified Random Walk.
+      A70; Robitaille, T.~P. 2015, A\&A, 576, C1 --- Modified Random Walk.
+\item Fleck, J.~A., Jr., \& Canfield, E.~H. 1984, J. Comput. Phys., 54, 508
+      --- random walk procedure and its exit direction.
 \item Seon, K.-I. 2010, PKAS, 25, 177 --- the $(a,g)$ single-run scan.
 \item Jonsson, P. 2006, MNRAS, 372, 2 --- the polychromatic optical-depth scan.
 \item G\'orski, K.~M.\ et al. 2005, ApJ, 622, 759 --- HEALPix pixelization

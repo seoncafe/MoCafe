@@ -12,21 +12,76 @@ module bw_mod
 !--- Uses the size-integrated mixture absorption opacity kappa_abs(lambda) =
 !--- C_ext*(1-albedo) from the SED extinction table (par%kext_file); PAH /
 !--- stochastic-heating features are NOT captured (that is Mode 1, Lucy+SEDust).
+!---
+!--- Optional thermal modified random walk (par%use_mrw; Min et al. 2009, A&A
+!--- 497, 155; Robitaille 2010, A&A 520, A70 and 2015, A&A 576, C1): in a cell
+!--- that is optically thick at essentially every wavelength carrying the
+!--- temperature-correction spectrum, many absorb/reemit/scatter events are
+!--- replaced by one diffusion step to the surface of the inscribed sphere.
+!--- A BW packet reemitted with p(nu) ~ kappa_nu dB_nu/dT keeps nu through
+!--- coherent scatterings and travels 1/(rho kappa_nu) before the next
+!--- absorption, so its spectral path occupancy is w(nu) ~ dB_nu/dT.  The
+!--- diffusion coefficient D = 1/(3 rho <1/chi_tr>_w^-1) and the heating rate
+!--- rho <kappa_abs>_w both use this one weight, with the transport extinction
+!--- chi_tr = kappa + (1-g) sigma (diffusion-limit similarity relation).  The
+!--- packet keeps its energy (BW energy conservation) and leaves with a
+!--- wavelength drawn from dB_lambda/dT at the updated temperature (Robitaille
+!--- 2010, Sect. 3).  The path to the first crossing of the sphere is the
+!--- diffusion first-passage path plus R E[mu]: for a packet-preserving walk
+!--- with transport extinction chi_tr and isotropic redistribution, the
+!--- generator G = Omega.grad + chi(P - I) gives G F = 1 for
+!--- F = chi_tr r^2/2 + r.Omega, hence E[S] = chi_tr R^2/2 + R E[mu] exactly
+!--- (grey medium; Dynkin's formula).  The first term is the mean of the
+!--- absorbing-boundary diffusion law (Fleck & Canfield 1984; Min et al.
+!--- 2009); R E[mu] is the boundary term of the identity (F at the exit
+!--- point; it is of order R, not the last flight, which is of order a mean
+!--- free path).  The code takes E[mu] = 17/24 from the Eddington Milne exit
+!--- law of mrw_move_to_sphere, an approximation to the true mean exit
+!--- cosine (resolved grey walks: 0.72-0.73 at chi_tr R = 10-30).  In grey
+!--- 3D tests the deposit agreed with the run without MRW to 0.03%.
+!--- The mean, not the sampled mu, is used so that the deposit, the new
+!--- temperature, and the exit wavelength are independent of the exit
+!--- direction; the exit peel-off then uses the correct joint density.  The
+!--- peel-off of the event that starts the step is not made (the exit
+!--- peel-off covers every escape through the sphere, including ballistic
+!--- ones), and a sphere never contains the all-sky observer.  For a
+!--- non-grey occupancy the same closure is applied with the occupancy-mean
+!--- chi_tr, and the path and the deposit come out short.  A likely cause is
+!--- that w is the occupancy of an infinite medium: in a finite sphere the
+!--- wavelengths at which the sphere is thin escape early, leaving the
+!--- packets inside at the opaque ones.  Resolved walks in an astrodust sphere at
+!--- frozen T give a deposit error of -36%/-23% at 144 K, -18%/-13% at
+!--- 309 K, and -7%/-5.5% at 480 K for tau_R = 10/30, decreasing slowly with
+!--- tau_R; at 50-309 K their exit spectrum is also redder than the
+!--- dB_lambda/dT exit drawn here (median 35 against 22 um at 144 K).  The
+!--- step is therefore biased for non-grey dust; for non-grey dust use
+!--- mrw_gamma >= 30.  bw_finalize reports the fraction of the absorbed
+!--- power deposited by MRW steps; the change of the heating itself is
+!--- measured only against a run without MRW.  Validity: the sphere is thick in chi_tr over all but a
+!--- fraction MRW_EPS of w, the packet has been redistributed by at least
+!--- MRW_NMIN events (including a reemission) in the cell, the step is
+!--- expected to contain at least MRW_NABS absorptions, and the step raises
+!--- the cell temperature by more than MRW_DTMAX with probability at most
+!--- 1% under the sampled path law.  All conditions, and the sphere radius, are fixed from the
+!--- state before the path length is drawn, and every drawn path is used, so
+!--- the first-exit law is not conditioned on its outcome.
   use define
   use reflection_mod, only: stored_cell, stored_ijk, positive_cell, cell_images, input_shape, reflected_axis
   use utility,      only : time_stamp
   use cellinfo_mod, only : ncell_total, cell_rhokap, cell_volume, cell_center, &
                            cell_id_of_photon, car_ijk
-  use sed_mod, only : sed_nlam, sed_wave, sed_dwave, sed_edge, sed_sext, sed_albedo, sed_cext, sed_cext_ref, &
+  use sed_mod, only : sed_nlam, sed_edge, sed_cext_ref, &
                       sed_cext_at, sed_albedo_at, sed_sext_at, sed_hgg_at
   use mathlib, only : gauleg
   use spectrum_sampler_mod, only : sample_power_law_bin
+  use mrw_mod, only : mrw_on, mrw_wall_distance, mrw_first_passage_y, mrw_move_to_sphere
+  use peelingoff_mod, only : peeling_reemit_sed
+  use allsky_mod, only : allsky_observer_distance
   implicit none
   private
   public :: setup_bw, bw_reemit, bw_finalize, bw_Tmap, bw_write, run_bw
 
   integer :: nl = 0, NT = 0
-  real(kind=wp), allocatable :: kabs(:)        ! (nl) C_abs/H [cm^2/H] on the RT grid
   real(kind=wp), allocatable :: Tgrid(:)       ! (NT) temperature grid [K]
   real(kind=wp), allocatable :: kappB(:)       ! (NT) integral C_abs*B_lam(T) dlam [erg/s/sr/H]
   real(kind=wp), allocatable :: cdf_emit(:,:)  ! (nl, NT) cumulative emission spectrum vs T
@@ -37,7 +92,44 @@ module bw_mod
   real(kind=wp), allocatable :: cell_T(:)      ! (ncell) current dust temperature [K]
   integer :: nx=0, ny=0, nz=0, ncell_tot=0
   real(kind=wp) :: bw_d2c = 0.0_wp             ! distance2cm^2/Cext_ref (N_H = rhokap*Vcode*bw_d2c)
-  type(grid_type), pointer :: bw_grid => null()
+
+  !--- thermal MRW tables on Tgrid (allocated only with par%use_mrw); the
+  !--- opacity ratios are relative to the reference extinction carried by rhokap.
+  real(kind=wp), allocatable :: mrw_sR(:)          ! (NT) <1/s_tr>_w^-1  (diffusion)
+  real(kind=wp), allocatable :: mrw_sA(:)          ! (NT) <s_ext (1-a)>_w (heating)
+  real(kind=wp), allocatable :: mrw_seps(:)        ! (NT) MRW_EPS quantile of s_tr under w
+  real(kind=wp), allocatable :: cdf_exit(:,:)      ! (nl, NT) cumulative dB_lambda/dT
+  real(kind=wp), allocatable :: exit_lamf_edge(:,:)! (nl+1, NT) lambda*dB_lambda/dT at bin edges
+  !--- Validity constants of the thermal MRW (starting values; Min et al. 2009,
+  !--- Sect. 2.2.2 requires "several tens of interactions in a single cell").
+  !--- MRW_NMIN : events (scatter + reemission) in the current cell since entry,
+  !---            at least one of them a reemission, before the walk may start.
+  !--- MRW_EPS  : largest fraction of the w-weighted spectrum allowed to be
+  !---            optically thin (R0 rho chi_tr,lambda < 1) across the sphere.
+  !--- MRW_NABS : smallest expected number of absorptions in one step,
+  !---            (rho kappa R)^2 <1/s_tr>^-1 <s_abs> / 2 from the mean path
+  !---            R^2/(6D), so the exit wavelength is a redistributed one.
+  !--- MRW_DTMAX: largest relative rise of the cell temperature in one step.
+  !---            The sphere radius is reduced before the draw so that the
+  !---            path of the 99th percentile (-ln y = MRW_LNY_Q, from
+  !---            P(y < 0.005) = 0.01) plus the largest boundary term R
+  !---            stays within it.
+  integer,       parameter :: MRW_NMIN  = 30
+  real(kind=wp), parameter :: MRW_EPS   = 1.0e-2_wp
+  real(kind=wp), parameter :: MRW_NABS  = 10.0_wp
+  real(kind=wp), parameter :: MRW_DTMAX = 2.0e-2_wp
+  real(kind=wp), parameter :: MRW_LNY_Q = 5.298317366548036_wp
+  !--- mean exit cosine of p(mu) = mu (1 + 3 mu/2): (1/3 + 3/8) = 17/24.
+  real(kind=wp), parameter :: MRW_MU_MEAN = 17.0_wp/24.0_wp
+  !--- rank-local counts (reported in bw_finalize): 1 steps taken; attempts
+  !--- declined because 2 the temperature lies outside Tgrid, 3 the sphere is
+  !--- not thick (gamma), 4 a transparent window exceeds MRW_EPS, 5 too few
+  !--- expected absorptions; 6 steps whose drawn path exceeded MRW_DTMAX.
+  integer(kind=int64) :: mrw_count(6) = 0
+  !--- rank-local absorbed power deposited by MRW steps [erg/s], in the units
+  !--- of cell_A; its share of sum(cell_A) measures how much of the heating
+  !--- carries the non-grey bias of the step.
+  real(kind=wp) :: mrw_dA_sum = 0.0_wp
 
   real(kind=wp), parameter :: hc2_cgs = 1.1910429723971884e-5_wp  ! 2 h c^2 [erg cm^2 / s]
   real(kind=wp), parameter :: hck_cgs = 1.4387768775039337_wp     ! h c / k_B [cm K]
@@ -69,6 +161,117 @@ contains
   dterm = bterm*(x*ex/(ex - 1.0_wp))
   end subroutine planck_absorption
 
+  !---------------------------------------------------------------
+  !--- T dB_lambda/dT at one wavelength [um] (the factor 1/T common to every
+  !--- wavelength is dropped; only ratios and shapes use it).
+  real(kind=wp) function planck_derivative(lam_um, T) result(dterm)
+  implicit none
+  real(kind=wp), intent(in) :: lam_um, T
+  real(kind=wp) :: lam_cm, x, ex
+  dterm = 0.0_wp
+  if (.not. (lam_um > 0.0_wp) .or. .not. (T > 0.0_wp)) return
+  lam_cm = lam_um*1.0e-4_wp
+  x      = hck_cgs/(lam_cm*T)
+  if (x >= 700.0_wp) return
+  ex    = exp(x)
+  dterm = hc2_cgs/lam_cm**5/(ex - 1.0_wp)*(x*ex/(ex - 1.0_wp))
+  end function planck_derivative
+
+  !---------------------------------------------------------------
+  !--- Index into Tgrid of the cell temperature for a given running value of
+  !--- int C_abs B_lambda dlam (the upper bracketing node, as the reemission
+  !--- spectrum has always used).
+  integer function bw_temperature_index(target_kappB) result(it)
+  implicit none
+  real(kind=wp), intent(in) :: target_kappB
+  integer :: lo, hi, mid
+  if (target_kappB <= kappB(1)) then
+     it = 1
+  else if (target_kappB >= kappB(NT)) then
+     it = NT
+  else
+     lo = 1;  hi = NT
+     do while (hi - lo > 1)
+        mid = (lo+hi)/2
+        if (kappB(mid) < target_kappB) then;  lo = mid;  else;  hi = mid;  endif
+     enddo
+     it = hi
+  endif
+  end function bw_temperature_index
+
+  !---------------------------------------------------------------
+  !--- Continuous temperature from kappB(T) by log-log interpolation; used to
+  !--- bound the temperature change of one MRW step, which is finer than the
+  !--- Tgrid spacing.
+  !--- The caller guarantees kappB(1) < target_kappB < kappB(NT).
+  real(kind=wp) function bw_temperature(target_kappB) result(T)
+  implicit none
+  real(kind=wp), intent(in) :: target_kappB
+  integer :: it
+  real(kind=wp) :: f
+  it = max(2, bw_temperature_index(target_kappB))
+  if (kappB(it-1) <= 0.0_wp) then
+     T = Tgrid(it-1)
+  else
+     f = log(target_kappB/kappB(it-1))/log(kappB(it)/kappB(it-1))
+     T = Tgrid(it-1)*(Tgrid(it)/Tgrid(it-1))**f
+  endif
+  end function bw_temperature
+
+  !---------------------------------------------------------------
+  !--- kappB at a temperature, the log-log inverse of bw_temperature.  The
+  !--- caller guarantees Tgrid(1) < T < Tgrid(NT).
+  real(kind=wp) function bw_kappB_at(T) result(kb)
+  implicit none
+  real(kind=wp), intent(in) :: T
+  integer :: j
+  real(kind=wp) :: f
+  j = min(NT-1, max(1, int(log(T/Tgrid(1))/log(Tgrid(2)/Tgrid(1))) + 1))
+  f = log(T/Tgrid(j))/log(Tgrid(j+1)/Tgrid(j))
+  if (kappB(j) <= 0.0_wp) then
+     kb = kappB(j+1)*f
+  else
+     kb = kappB(j)*(kappB(j+1)/kappB(j))**f
+  endif
+  end function bw_kappB_at
+
+  !---------------------------------------------------------------
+  !--- Draw a continuous wavelength from a cumulative bin distribution at
+  !--- temperature index it, with a power-law shape inside the chosen bin, and
+  !--- set the packet's optical properties at that wavelength.
+  subroutine bw_draw_wavelength(photon, cdf, lamf_edge, it)
+  use random, only : rand_number
+  implicit none
+  type(photon_type), intent(inout) :: photon
+  real(kind=wp),     intent(in)    :: cdf(:,:), lamf_edge(:,:)
+  integer,           intent(in)    :: it
+  integer :: lo, hi, mid, il
+  real(kind=wp) :: u, ulo, ubin
+  u = rand_number()
+  lo = 1;  hi = nl
+  do while (lo < hi)
+     mid = (lo+hi)/2
+     if (u <= cdf(mid,it)) then
+        hi = mid
+     else
+        lo = mid+1
+     endif
+  enddo
+  il = lo
+  !--- continuous wavelength inside the bin: the leftover of the uniform that
+  !--- picked the bin is itself uniform there, so no extra draw is needed.
+  ulo = 0.0_wp
+  if (il > 1) ulo = cdf(il-1,it)
+  ubin = 0.0_wp
+  if (cdf(il,it) > ulo) ubin = (u - ulo)/(cdf(il,it) - ulo)
+  photon%lambda = sample_power_law_bin(sed_edge(il), sed_edge(il+1), &
+                                       lamf_edge(il,it), lamf_edge(il+1,it), ubin)
+  photon%il     = il
+  photon%s_ext  = sed_sext_at(photon%lambda)
+  photon%albedo = sed_albedo_at(photon%lambda)
+  photon%hgg    = sed_hgg_at(photon%lambda)
+  end subroutine bw_draw_wavelength
+
   subroutine setup_bw(grid)
   use mpi
   implicit none
@@ -88,12 +291,9 @@ contains
   endif
   bw_d2c = par%distance2cm**2 / sed_cext_ref
 
-  allocate(kabs(nl), Tgrid(NT), kappB(NT), cdf_emit(nl, NT), emit_lamf_edge(nl+1, NT))
+  allocate(Tgrid(NT), kappB(NT), cdf_emit(nl, NT), emit_lamf_edge(nl+1, NT))
   allocate(cell_A(ncell_tot), cell_T(ncell_tot))
   cell_A(:) = 0.0_wp;  cell_T(:) = Tlo
-
-  !--- mixture absorption cross section per H [cm^2/H].
-  kabs(:) = sed_cext(:)*(1.0_wp - sed_albedo(:))
 
   !--- temperature grid and the kappB(T) = int C_abs B_lam dlam table, plus the
   !--- temperature-correction emission CDF (proportional to C_abs*dB/dT).
@@ -139,12 +339,91 @@ contains
      endif
   enddo
 
+  if (par%use_mrw) call setup_bw_mrw(gx, gw)
+
   if (mpar%p_rank == 0) then
      write(*,'(a)')      '--- Dust thermal emission (Bjorkman & Wood 2001, immediate reemission) ---'
      write(*,'(a,i0,a,2f8.1,a)') 'temperature grid: NT=', NT, ', T=[', Tlo, Thi, '] K'
      write(*,'(a)')      'mixture mean opacity (no PAH/stochastic features)'
   endif
   end subroutine setup_bw
+
+  !---------------------------------------------------------------
+  !--- Thermal MRW tables on Tgrid, with w = T dB_lambda/dT integrated per bin
+  !--- by the same Gauss-Legendre nodes in ln(lambda) as kappB:
+  !---   mrw_sR   = int w dlam / int (w/s_tr) dlam,  s_tr = s_ext (1 - a g)
+  !---   mrw_sA   = int s_ext (1-a) w dlam / int w dlam
+  !---   mrw_seps = s such that the w-weighted fraction with s_tr < s is MRW_EPS
+  !---   cdf_exit, exit_lamf_edge: the dB_lambda/dT exit spectrum.
+  subroutine setup_bw_mrw(gx, gw)
+  implicit none
+  real(kind=wp), intent(in) :: gx(NGAUSS), gw(NGAUSS)
+  real(kind=wp), allocatable :: snode(:), wnode(:)
+  real(kind=wp) :: T, u0, u1, uu, lam_um, wl, str, sw, swinv, swabs, psum, slo, shi, smid, frac
+  integer :: il, it, ig, k, iter
+
+  allocate(mrw_sR(NT), mrw_sA(NT), mrw_seps(NT), cdf_exit(nl,NT), exit_lamf_edge(nl+1,NT))
+  allocate(snode(nl*NGAUSS), wnode(nl*NGAUSS))
+  do it = 1, NT
+     T = Tgrid(it)
+     sw = 0.0_wp;  swinv = 0.0_wp;  swabs = 0.0_wp;  psum = 0.0_wp
+     k = 0
+     do il = 1, nl
+        u0 = log(sed_edge(il));  u1 = log(sed_edge(il+1))
+        cdf_exit(il,it) = 0.0_wp
+        do ig = 1, NGAUSS
+           uu     = 0.5_wp*(u1 - u0)*gx(ig) + 0.5_wp*(u1 + u0)
+           lam_um = exp(uu)
+           wl  = 0.5_wp*(u1 - u0)*gw(ig)*planck_derivative(lam_um, T)*lam_um*1.0e-4_wp
+           str = sed_sext_at(lam_um)*(1.0_wp - sed_albedo_at(lam_um)*sed_hgg_at(lam_um))
+           cdf_exit(il,it) = cdf_exit(il,it) + wl
+           if (wl <= 0.0_wp) cycle          ! no occupancy: no constraint
+           k = k + 1;  snode(k) = str;  wnode(k) = wl
+           sw    = sw + wl
+           if (str > 0.0_wp) then
+              swinv = swinv + wl/str
+           else
+              swinv = huge(1.0_wp)
+           endif
+           swabs = swabs + wl*sed_sext_at(lam_um)*(1.0_wp - sed_albedo_at(lam_um))
+        enddo
+        psum = psum + cdf_exit(il,it)
+     enddo
+     do il = 1, nl+1
+        exit_lamf_edge(il,it) = planck_derivative(sed_edge(il), T)*sed_edge(il)
+     enddo
+     if (sw > 0.0_wp .and. swinv < huge(1.0_wp)) then
+        mrw_sR(it) = sw/swinv
+        mrw_sA(it) = swabs/sw
+     else
+        mrw_sR(it) = 0.0_wp;  mrw_sA(it) = 0.0_wp
+     endif
+     if (psum > 0.0_wp) then
+        cdf_exit(1,it) = cdf_exit(1,it)/psum
+        do il = 2, nl
+           cdf_exit(il,it) = cdf_exit(il-1,it) + cdf_exit(il,it)/psum
+        enddo
+     endif
+     !--- MRW_EPS quantile of s_tr under w, by bisection in ln(s).
+     mrw_seps(it) = 0.0_wp
+     if (k > 0 .and. sw > 0.0_wp .and. minval(snode(1:max(k,1))) > 0.0_wp) then
+        slo = log(minval(snode(1:k)));  shi = log(maxval(snode(1:k)))
+        do iter = 1, 60
+           smid = 0.5_wp*(slo + shi)
+           frac = sum(wnode(1:k), mask = snode(1:k) < exp(smid))/sw
+           if (frac < MRW_EPS) then;  slo = smid;  else;  shi = smid;  endif
+        enddo
+        mrw_seps(it) = exp(slo)
+     endif
+  enddo
+  deallocate(snode, wnode)
+  if (mpar%p_rank == 0) then
+     write(*,'(a)') '--- Thermal modified random walk in the B&W transport ---'
+     write(*,'(a,f6.2,a,i0,a,es9.2,a,es9.2)') 'gamma = ', par%mrw_gamma, ', N_min = ', MRW_NMIN, &
+        ', eps = ', MRW_EPS, ', dT_max/T = ', MRW_DTMAX
+     write(*,'(a,es9.2)') 'smallest expected absorptions in one step = ', MRW_NABS
+  endif
+  end subroutine setup_bw_mrw
 
   !---------------------------------------------------------------
   !--- absorption + immediate reemission: deposit the packet energy into the
@@ -158,8 +437,8 @@ contains
   implicit none
   type(photon_type), intent(inout) :: photon
   type(grid_type),   intent(in)    :: grid
-  integer :: ic, ipc, it, lo, hi, mid, il
-  real(kind=wp) :: N_H, target_kappB, u, ulo, ubin, cost, sint, phi
+  integer :: ic, ipc, it
+  real(kind=wp) :: N_H, cost, sint, phi
 
   ipc = cell_id_of_photon(photon, grid)
   ic = stored_cell(ipc)
@@ -171,51 +450,12 @@ contains
   if (N_H <= 0.0_wp) then
      it = 1
   else
-     target_kappB = cell_A(ic)*dble(mpar%nproc)/(fourpi*N_H)
-     !--- invert the monotonic kappB(T) by binary search.
-     if (target_kappB <= kappB(1)) then
-        it = 1
-     else if (target_kappB >= kappB(NT)) then
-        it = NT
-     else
-        lo = 1;  hi = NT
-        do while (hi - lo > 1)
-           mid = (lo+hi)/2
-           if (kappB(mid) < target_kappB) then
-              lo = mid
-           else
-              hi = mid
-           endif
-        enddo
-        it = hi
-     endif
+     it = bw_temperature_index(cell_A(ic)*dble(mpar%nproc)/(fourpi*N_H))
   endif
   cell_T(ic) = Tgrid(it)
 
-  !--- sample the reemission wavelength from the temperature-correction CDF.
-  u = rand_number()
-  lo = 1;  hi = nl
-  do while (lo < hi)
-     mid = (lo+hi)/2
-     if (u <= cdf_emit(mid,it)) then
-        hi = mid
-     else
-        lo = mid+1
-     endif
-  enddo
-  il = lo
-  !--- continuous wavelength inside the bin: the leftover of the uniform that
-  !--- picked the bin is itself uniform there, so no extra draw is needed.
-  ulo = 0.0_wp
-  if (il > 1) ulo = cdf_emit(il-1,it)
-  ubin = 0.0_wp
-  if (cdf_emit(il,it) > ulo) ubin = (u - ulo)/(cdf_emit(il,it) - ulo)
-  photon%lambda = sample_power_law_bin(sed_edge(il), sed_edge(il+1), &
-                                       emit_lamf_edge(il,it), emit_lamf_edge(il+1,it), ubin)
-  photon%il     = il
-  photon%s_ext  = sed_sext_at(photon%lambda)
-  photon%albedo = sed_albedo_at(photon%lambda)
-  photon%hgg    = 0.0_wp     ! isotropic scattering after reemission is not tracked; g reset
+  !--- reemission wavelength from the temperature-correction spectrum.
+  call bw_draw_wavelength(photon, cdf_emit, emit_lamf_edge, it)
 
   !--- isotropic reemission direction.
   cost = 2.0_wp*rand_number() - 1.0_wp
@@ -227,15 +467,116 @@ contains
   end subroutine bw_reemit
 
   !---------------------------------------------------------------
+  !--- One thermal MRW step (see the module header).  Every condition and the
+  !--- sphere radius are fixed before the path length is drawn; once drawn,
+  !--- the step is always taken.  Returns .false. (nothing changed) when the
+  !--- packet must continue the normal walk.
+  logical function bw_mrw_try_step(photon, grid) result(stepped)
+  implicit none
+  type(photon_type), intent(inout) :: photon
+  type(grid_type),   intent(in)    :: grid
+  integer :: ipc, ic, it
+  real(kind=wp) :: rhk, R0, R1, N_H, target_old, target_new, T_old, T_cap, dA_cap
+  real(kind=wp) :: cpath, lny, ct, dA, mu, qa, qb, normal(3)
+
+  stepped = .false.
+  if (.not. mrw_on) return
+  ipc = cell_id_of_photon(photon, grid)
+  if (ipc <= 0) return
+  ic  = stored_cell(ipc)
+  rhk = cell_rhokap(grid, ipc)
+  if (rhk <= 0.0_wp .or. cell_A(ic) <= 0.0_wp) return
+  R0 = mrw_wall_distance(photon, grid, ipc)
+  if (R0 <= 0.0_wp) return
+  N_H = rhk*cell_volume(grid,ipc)*cell_images(ic)*bw_d2c
+  target_old = cell_A(ic)*dble(mpar%nproc)/(fourpi*N_H)
+  !--- the temperature bound must be computable inside the table.
+  if (target_old <= kappB(1) .or. target_old >= kappB(NT)) then
+     mrw_count(2) = mrw_count(2) + 1;  return
+  endif
+  T_old = bw_temperature(target_old)
+  T_cap = (1.0_wp + MRW_DTMAX)*T_old
+  if (T_cap >= Tgrid(NT)) then
+     mrw_count(2) = mrw_count(2) + 1;  return
+  endif
+  it = bw_temperature_index(target_old)
+  !--- largest rank-local deposit that keeps T below T_cap.
+  dA_cap = (bw_kappB_at(T_cap) - target_old)*fourpi*N_H/dble(mpar%nproc)
+
+  !--- ct = -ln(y) cpath R^2 + R E[mu] with D = 1/(3 rho chi) and
+  !--- rho chi = rhk*mrw_sR (code length units); the deposit is
+  !--- dA = Lpacket rhk sA ct.  The cap uses -ln y = MRW_LNY_Q:
+  !--- qa R^2 + qb R <= dA_cap.
+  cpath = 3.0_wp*rhk*mrw_sR(it)/pi**2
+  qb    = photon%Lpacket*rhk*mrw_sA(it)*MRW_MU_MEAN
+  qa    = photon%Lpacket*rhk*mrw_sA(it)*cpath*MRW_LNY_Q
+  !--- the sphere must not contain the all-sky observer, whose view of the
+  !--- skipped interior events an outward exit cannot reproduce.
+  R1 = min(R0, 0.999_wp*allsky_observer_distance(photon%x, photon%y, photon%z))
+  if (qa*R1**2 + qb*R1 > dA_cap) R1 = 2.0_wp*dA_cap/(qb + sqrt(qb*qb + 4.0_wp*qa*dA_cap))
+
+  if (rhk*R1*mrw_sR(it) <= par%mrw_gamma) then
+     mrw_count(3) = mrw_count(3) + 1;  return
+  endif
+  if (rhk*R1*mrw_seps(it) < 1.0_wp) then
+     mrw_count(4) = mrw_count(4) + 1;  return
+  endif
+  if (0.5_wp*(rhk*R1)**2*mrw_sR(it)*mrw_sA(it) < MRW_NABS) then
+     mrw_count(5) = mrw_count(5) + 1;  return
+  endif
+
+  !--- draw the path and take the step whatever its length.
+  lny = -log(max(mrw_first_passage_y(), tinest))
+  ct  = lny*cpath*R1**2 + R1*MRW_MU_MEAN
+  dA  = photon%Lpacket*rhk*mrw_sA(it)*ct
+  cell_A(ic) = cell_A(ic) + dA
+  mrw_dA_sum = mrw_dA_sum + dA
+  target_new = cell_A(ic)*dble(mpar%nproc)/(fourpi*N_H)
+  if (target_new >= kappB(NT)) then
+     mrw_count(6) = mrw_count(6) + 1
+  else if (bw_temperature(target_new) > T_cap) then
+     mrw_count(6) = mrw_count(6) + 1
+  endif
+  mrw_count(1) = mrw_count(1) + 1
+  it = bw_temperature_index(target_new)
+  cell_T(ic) = Tgrid(it)
+  call mrw_move_to_sphere(photon, grid, R1, .true., mu, normal)
+  stepped = .true.
+  if (.not. photon%inside) return
+  call bw_draw_wavelength(photon, cdf_exit, exit_lamf_edge, it)
+  !--- the exit is an emission event of the sphere surface: peel it with the
+  !--- density of the sampled exit direction, so that packets leaving the
+  !--- medium straight from the sphere reach the images.
+  call peeling_reemit_sed(photon, grid, normal)
+  photon%nscatt = photon%nscatt + 1
+  end function bw_mrw_try_step
+
+  !---------------------------------------------------------------
   !--- combine the absorbed power of each rank and finalize cell temperatures.
   subroutine bw_finalize()
   use mpi
   implicit none
-  integer :: ic, it, lo, hi, mid, ierr
-  real(kind=wp) :: N_H, target_kappB
+  integer :: ierr
+  integer(kind=int64) :: counts(6)
+  real(kind=wp) :: dA_mrw, A_tot
   !--- (kept for a global temperature map; transport used the nproc-scaled
   !--- rank-local estimate.)  Here we ALLREDUCE the true total absorbed power.
   call MPI_ALLREDUCE(MPI_IN_PLACE, cell_A, ncell_tot, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
+  if (mrw_on) then
+     counts = mrw_count
+     call MPI_ALLREDUCE(MPI_IN_PLACE, counts, 6, MPI_INTEGER8, MPI_SUM, MPI_COMM_WORLD, ierr)
+     call MPI_ALLREDUCE(mrw_dA_sum, dA_mrw, 1, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
+     A_tot = sum(cell_A)
+     if (mpar%p_rank == 0) then
+        write(*,'(a,i0)') 'thermal MRW steps taken: ', counts(1)
+        write(*,'(a,i0,a,i0,a,i0,a,i0)') ' declined: T outside table ', counts(2), &
+           ', not thick (gamma) ', counts(3), ', transparent window ', counts(4), &
+           ', too few absorptions ', counts(5)
+        write(*,'(a,i0)') ' steps whose drawn path exceeded dT_max: ', counts(6)
+        if (A_tot > 0.0_wp) write(*,'(a,f8.4)') &
+           ' share of the absorbed power deposited by MRW steps: ', dA_mrw/A_tot
+     endif
+  endif
   end subroutine bw_finalize
 
   !---------------------------------------------------------------
@@ -243,28 +584,15 @@ contains
   subroutine bw_Tmap(grid)
   implicit none
   type(grid_type), intent(in) :: grid
-  integer :: ic, ipc, i, j, k, it, lo, hi, mid
-  real(kind=wp) :: N_H, target_kappB
+  integer :: ic, ipc
+  real(kind=wp) :: N_H
   do ic = 1, ncell_tot
      ipc = positive_cell(ic)
      N_H = cell_rhokap(grid,ipc)*cell_volume(grid,ipc)*cell_images(ic)*bw_d2c
      if (N_H <= 0.0_wp .or. cell_A(ic) <= 0.0_wp) then
         cell_T(ic) = Tgrid(1);  cycle
      endif
-     target_kappB = cell_A(ic)/(fourpi*N_H)
-     if (target_kappB <= kappB(1)) then
-        it = 1
-     else if (target_kappB >= kappB(NT)) then
-        it = NT
-     else
-        lo = 1;  hi = NT
-        do while (hi-lo > 1)
-           mid = (lo+hi)/2
-           if (kappB(mid) < target_kappB) then; lo = mid; else; hi = mid; endif
-        enddo
-        it = hi
-     endif
-     cell_T(ic) = Tgrid(it)
+     cell_T(ic) = Tgrid(bw_temperature_index(cell_A(ic)/(fourpi*N_H)))
   enddo
   end subroutine bw_Tmap
 
@@ -277,20 +605,24 @@ contains
   !--- ranks (equal share).
   subroutine run_bw(grid)
   use photon_mod,   only : gen_photon
-  use peelingoff_mod, only : peeling_scattered_photon_nostokes_sed, peeling_reemit_sed
+  use peelingoff_mod, only : peeling_scattered_photon_nostokes_sed
   use random,       only : rand_number, rand_henyey_greenstein
   use mpi
   implicit none
   type(grid_type), intent(inout) :: grid
   type(photon_type) :: photon
   integer(kind=int64) :: ip
-  integer :: ierr
+  integer :: ierr, cell_last, cid, n_events, n_reemit
+  logical :: reemitted, walked
+  type(photon_type) :: pin
   real(kind=wp) :: tau, xi, cost, sint, phi, cosp, sinp, kx1, ky1, kz1, kr
   real(kind=wp) :: dtime
 
   do ip = mpar%p_rank+1, par%nphotons, mpar%nproc
      photon%id = ip
      call gen_photon(grid, photon)  ! sets position/dir/wavelength, Lpacket, direct peel
+     !--- events in the current cell since the packet entered it (MRW validity).
+     cell_last = -1;  n_events = 0;  n_reemit = 0
      do while (photon%inside)
         tau = -log(rand_number())
         !--- tau = hugest means the packet does not interact.  Rescaling it to the
@@ -304,8 +636,9 @@ contains
         if (.not. photon%inside) exit
         xi = rand_number()
         if (xi < photon%albedo) then
-           !--- scattering: peel (HG at current wavelength), then new direction.
-           call peeling_scattered_photon_nostokes_sed(photon, grid)
+           !--- scattering: new direction; the peel (HG at the current
+           !--- wavelength, incident direction kept in pin) follows below.
+           pin = photon
            cost = rand_henyey_greenstein(photon%hgg)
            sint = sqrt(1.0_wp - cost*cost)
            phi  = twopi*rand_number();  cosp = cos(phi);  sinp = sin(phi)
@@ -314,15 +647,43 @@ contains
            photon%kx = cost*kx1 + sint*(kz1*kx1*cosp - ky1*sinp)/kr
            photon%ky = cost*ky1 + sint*(kz1*ky1*cosp + kx1*sinp)/kr
            photon%kz = cost*kz1 - sint*cosp*kr
+           reemitted = .false.
         else
-           !--- absorption + immediate reemission (new wavelength, isotropic dir),
-           !--- then peel the reemission.
+           !--- absorption + immediate reemission (new wavelength, isotropic dir);
+           !--- the reemission peel follows below.
            call bw_reemit(photon, grid)
-           call peeling_reemit_sed(photon, grid)
+           reemitted = .true.
         endif
         photon%nscatt = photon%nscatt + 1
+        walked = .false.
+        if (mrw_on) then
+           cid = cell_id_of_photon(photon, grid)
+           if (cid /= cell_last) then
+              cell_last = cid;  n_events = 0;  n_reemit = 0
+           endif
+           n_events = n_events + 1
+           if (reemitted) n_reemit = n_reemit + 1
+           if (n_events >= MRW_NMIN .and. n_reemit >= 1) walked = bw_mrw_try_step(photon, grid)
+        endif
+        !--- peel this event unless a thermal MRW step replaced the walk from
+        !--- it; that step peels its exit instead.
+        if (.not. walked) then
+           if (reemitted) then
+              call peeling_reemit_sed(photon, grid)
+           else
+              call peeling_scattered_photon_nostokes_sed(pin, grid)
+           endif
+        else
+           if (.not. photon%inside) exit
+           cid = cell_id_of_photon(photon, grid)
+           if (cid /= cell_last) then
+              cell_last = cid;  n_events = 0;  n_reemit = 0
+           endif
+        endif
      enddo
-     if (mpar%p_rank == 0 .and. mod(ip, int(par%nprint,int64)) == 0) then
+     !--- any rank whose packet index reaches a multiple of nprint reports (rank 0
+     !--- alone holds indices 1+k*nproc, which may never be such a multiple).
+     if (mod(ip, int(par%nprint,int64)) == 0 .or. ip == par%nphotons) then
         call time_stamp(dtime)
         write(6,'(es14.5,a,f8.3,a)') dble(ip),' photons calculated: ',dtime/60.0_wp,' mins'
      endif
@@ -377,10 +738,13 @@ contains
      call io_put_keyword(file,'EXTNAME','Labs','absorbed = emitted power of each cell [erg/s]',status)
   endif
   call io_put_keyword(file,'TOT_LUM', par%luminosity, 'input stellar luminosity',status)
-  call io_put_keyword(file,'L_ABS',   sum(cell_A),    'total absorbed power',status)
+  call io_put_keyword(file,'L_ABS',   sum(cell_A),    'sum of cell absorbed power (reabsorption counted)',status)
   call io_close(file, status)
   write(*,'(2a)') 'B&W dust temperature/absorption written to: ', trim(filename)
-  write(*,'(a,es14.6,a,f8.4)') 'total absorbed L = ', sum(cell_A), '  (fraction ', sum(cell_A)/par%luminosity, ')'
+  !--- reemitted power that is absorbed again counts again, so the ratio to
+  !--- the input luminosity exceeds 1 in optically thick media.
+  write(*,'(a,es14.6,a,es12.4,a)') 'total absorbed L = ', sum(cell_A), &
+     '  (sum over cells / input L = ', sum(cell_A)/par%luminosity, ')'
   if (allocated(Tmap))  deallocate(Tmap, Amap)
   if (allocated(Tleaf)) deallocate(Tleaf, Aleaf, leafxyz)
   end subroutine bw_write

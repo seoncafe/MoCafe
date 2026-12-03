@@ -153,9 +153,9 @@ OBJS	= \
 	cellinfo_mod.o \
 	mochii_source_mod.o \
 	mochii_optics_mod.o \
-	allsky_mod.o \
 	jtally_mod.o \
 	mrw_mod.o \
+	allsky_mod.o \
 	raytrace_car.o \
 	raytrace_clump.o \
 	raytrace_amr.o \
@@ -186,8 +186,10 @@ default:clean
 	$(MAKE) main
 	$(MAKE) clean
 
-main:$(SEDUST_LIB) $(OBJSB) $(SRCDIR)/$(MAIN).o
-	$(FC) $(SRCDIR)/$(MAIN).o $(OBJSB) $(LDFLAGS) $(OMP_FLAGS) -o MoCafe.x
+main: MoCafe.x
+
+MoCafe.x: $(SEDUST_LIB) $(OBJSB) $(SRCDIR)/$(MAIN).o
+	$(FC) $(SRCDIR)/$(MAIN).o $(OBJSB) $(LDFLAGS) $(OMP_FLAGS) -o $@
 
 sedust: $(SEDUST_STAMP)
 	cd SEDust/sed && $(SEDUST_BUILD) ./build_lib.sh
@@ -210,28 +212,18 @@ clean:
 distclean: cleanall
 
 cleanall:
-	/bin/rm -f $(SRCDIR)/*.o $(SRCDIR)/*.mod *.o *.mod MoCafe.x
+	/bin/rm -f $(SRCDIR)/*.o $(SRCDIR)/*.mod $(SRCDIR)/deps.mk *.o *.mod MoCafe.x
 	/bin/rm -f *.fits.gz *.log
 
-# A change to params_type changes component offsets in existing object files.
-$(filter-out $(SRCDIR)/define.o,$(OBJSB)) $(SRCDIR)/main.o: $(SRCDIR)/define.o
-$(SRCDIR)/reflection_mod.o: $(SRCDIR)/define.o $(SRCDIR)/random_mt.o
-$(addprefix $(SRCDIR)/,setup.o sources_mod.o grid_mod_car.o jtally_mod.o gen_photon_car.o external_radiation.o cellinfo_mod.o allsky_mod.o raytrace_car.o bw_mod.o dustemis_mod.o): $(SRCDIR)/reflection_mod.o
-$(SRCDIR)/setup.o: $(SRCDIR)/parameter_input_mod.o $(SRCDIR)/read_generic_amr.o
-$(SRCDIR)/external_radiation.o: $(SRCDIR)/octree_mod.o
-$(SRCDIR)/sightline_tau_mod.o: $(SRCDIR)/allsky_mod.o
+# Module dependencies: every object depends on the objects of the modules it
+# USEs (so a changed interface, including params_type in define.f90, rebuilds
+# its users, and parallel builds compile modules in order).  They are
+# generated from the sources by fortran_deps.awk into src/deps.mk, which make
+# rebuilds whenever a source changes.
+DEPS	= $(SRCDIR)/deps.mk
+$(DEPS): $(wildcard $(SRCDIR)/*.f90) fortran_deps.awk
+	awk -v srcdir=$(SRCDIR) -f fortran_deps.awk $(wildcard $(SRCDIR)/*.f90) | sort > $@
+-include $(DEPS)
+
+# Dependencies that are not USE statements.
 $(SRCDIR)/grain_model_mod.o: $(SEDUST_LIB)
-$(SRCDIR)/sed_mod.o $(SRCDIR)/dustemis_mod.o: $(SRCDIR)/grain_model_mod.o
-
-$(SRCDIR)/read_generic_amr.o: $(SRCDIR)/utility.o
-
-$(SRCDIR)/mochii_source_mod.o: $(addprefix $(SRCDIR)/,iofile_mod.o cellinfo_mod.o qmc_mod.o memory_mod_mpi.o)
-$(SRCDIR)/mochii_grid_mod.o: $(addprefix $(SRCDIR)/,grid_mod_amr.o grid_mod_car.o)
-$(SRCDIR)/mochii_optics_mod.o: $(SRCDIR)/mochii_source_mod.o $(SRCDIR)/sed_mod.o
-$(SRCDIR)/gen_photon_car.o: $(SRCDIR)/mochii_source_mod.o
-$(SRCDIR)/setup.o: $(SRCDIR)/mochii_optics_mod.o
-$(SRCDIR)/main.o: $(SRCDIR)/mochii_grid_mod.o $(SRCDIR)/setup.o
-
-# The I/O facade embeds the HDF5 file index in io_file_type.
-$(SRCDIR)/iofile_mod.o: $(SRCDIR)/hdf5io_mod.o $(SRCDIR)/fitsio_mod.o
-$(addprefix $(SRCDIR)/,allsky_mod.o bw_mod.o clump_mod.o dustemis_mod.o grid_mod_clump.o jtally_mod.o mochii_source_mod.o read_generic_amr.o read_mod.o setup.o sightline_tau_mod.o write_mod_car.o): $(SRCDIR)/iofile_mod.o

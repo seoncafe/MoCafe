@@ -8,7 +8,7 @@
 #   100 A -> 100% ionized); PAH scattering is negligible and not
 #   modelled, so PAH adds to extinction via absorption only.
 # Size integral over the HD23 release size distribution (per H).
-# Computed from the SED pipeline optics (sed_init), all components.
+# Computed from the SEDust optics (sed_init), all components.
 # Dust mass per H, M_dust/N_H =  1.184949E-26 g/H  (rho_Ad=2.74, rho_PAH=2.0 g/cm^3; K_abs = C_abs/H / this).
 #
 #   lambda      albedo      <cos>      C_ext/H        C_abs/H        C_sca/H         K_abs
