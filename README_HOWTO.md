@@ -848,3 +848,63 @@ python python/mocafe_io.py convert out_obs.h5 out_obs.fits.gz
 
 Each directory's `run.sh` shows the typical invocation
 (`mpirun -np $(nproc) ../../MoCafe.x <input>.in`).
+
+## MoCHII line images
+
+Build MoCafe with HDF5 enabled. In `examples/mochii_line`, run
+`./run.sh /path/to/MoCHII_v1.00/examples/hei_metastable/hei_high_density_emis.h5`
+and open [the executed Hβ notebook](examples/mochii_line/hbeta.ipynb).
+The script links the original emission file locally. The example uses the
+48³ Cartesian high-density nebula, the hydrogen recombination block at
+4862.7 Å, and the initial neutral fraction 0.001. The notebook checks
+the image luminosity against the emissivity integral and plots the direct,
+unattenuated, and scattered intensities.
+
+Set `mochii_emis_file`, `mochii_emis_block(i)`, and
+`mochii_emis_wavelength(i)` in the MoCafe namelist. Use vacuum Angstroms.
+Supply the original distance unit, grain model, and initial dust parameters.
+AMR runs read the original `amr_file` for initial `xHI` and `metallicity`.
+Cartesian runs use `mochii_xhi_init` and `Z_global`, also used for missing
+AMR columns. Use this mode for lines optically thin to gas. The
+[User Guide](docs/MoCafe_v2.00_UserGuide.pdf) describes the normalization
+and optical-depth diagnostics.
+
+Transfer the original scalar values and paths with the standard-library helper:
+
+```bash
+python3 python/MoCHII/dust_inputs.py /path/to/original.in \
+  --mochii-root /path/to/MoCHII_v1.00 \
+  --run-dir /path/to/original/run > /tmp/mochii_dust_inputs.inc
+```
+
+Review the fragment and replace the corresponding assignments inside the
+MoCafe `&parameters` group; set the emission selection and observer separately.
+The helper reads missing values from the original checkout's `src/define.f90`,
+which must match the executable used for that solve. It resolves relative
+paths from `--run-dir`; when omitted, it assumes the original namelist's
+directory was the launch directory. An empty original `sed_data_dir` resolves
+to `SEDust/data` under `--mochii-root`, which must also be the original
+executable directory. Comments, quoted paths, and repeated assignments are
+supported; the last assignment wins. Unsupported scalar expressions or
+missing input paths stop the transfer.
+
+For every originally dusty solve, the fragment retains an explicitly given
+per-H reference cross section, independently of the spatial dust law. An
+originally dusty static `laursen09` solve also transfers its optical-depth
+targets. For dust-free or other dust laws, the imaging distribution uses
+`A=1`, explicitly resetting those targets. The static images do not reproduce
+an original `global_dgr`, `from_file`, or `laursen09_live` dust distribution;
+the source emissivity retains that solve's physics.
+
+Check the gas optical depth of the selected line. The example
+uses Hβ because the 10833 Å helium line is optically thick in this nebula.
+The archived emissivity and its separately dated sibling line list give
+different Hβ luminosities. The notebook uses the emissivity integral.
+
+For a source computed with evolving dust, open the [live-dust Hβ
+notebook](examples/mochii_live/hbeta_live.ipynb). This example adapts the
+MoCHII dusty-nebula sphere and its live-dust test to a 16³ grid. The
+MoCHII run updates the dust with each ionization iteration. MoCafe uses
+the initial neutral fraction to image the resulting recombination emission.
+The notebook compares the two dust distributions and the observed direct
+and scattered components.

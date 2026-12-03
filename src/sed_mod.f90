@@ -560,13 +560,18 @@ contains
   !---------------------------------------------------------------
   !--- read the extinction table: comment lines start with '#';
   !--- columns: lambda[um]  albedo  <cos>  C_ext/H [cm^2/H]  (extra columns ignored).
-  subroutine read_kext_table(fname, lam, alb, cosg, cext, n)
+  subroutine read_kext_table(fname, lam, alb, cosg, cext, n, allow_text_header)
   implicit none
   character(len=*), intent(in) :: fname
   real(kind=wp), allocatable, intent(out) :: lam(:), alb(:), cosg(:), cext(:)
+  logical, optional, intent(in) :: allow_text_header
+  logical :: numeric_header
+  real(wp) :: row(4)
   integer, intent(out) :: n
   character(len=512) :: line
   integer :: unit, ios, i
+  numeric_header=.false.
+  if (present(allow_text_header)) numeric_header=allow_text_header
   open(newunit=unit, file=fname, status='old', action='read')
   n = 0
   do
@@ -574,6 +579,9 @@ contains
      if (ios /= 0) exit
      line = adjustl(line)
      if (len_trim(line) == 0 .or. line(1:1) == '#') cycle
+     read(line,*,iostat=ios) row
+     if (ios/=0.and.numeric_header.and.n==0) cycle
+     if (ios/=0) error stop 'Invalid numeric row in extinction table: '//trim(line)
      n = n + 1
   enddo
   if (n < 2) then
@@ -588,8 +596,11 @@ contains
      if (ios /= 0) exit
      line = adjustl(line)
      if (len_trim(line) == 0 .or. line(1:1) == '#') cycle
+     read(line,*,iostat=ios) row
+     if (ios/=0.and.numeric_header.and.i==0) cycle
+     if (ios/=0) error stop 'Invalid numeric row in extinction table: '//trim(line)
      i = i + 1
-     read(line,*) lam(i), alb(i), cosg(i), cext(i)
+     lam(i)=row(1); alb(i)=row(2); cosg(i)=row(3); cext(i)=row(4)
   enddo
   close(unit)
   end subroutine read_kext_table

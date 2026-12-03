@@ -1,0 +1,36 @@
+&parameters
+ ! Adapted from MoCHII v1.00 examples/dusty_nebula geometry and
+ ! tests/d_dusty/d_dust_l09 live dust settings. New illustrative run.
+ par%grid_type='car'
+ par%nx=16, par%ny=16, par%nz=16
+ par%xmax=4, par%ymax=4, par%zmax=4
+ par%nH_const=100, par%rmax=3.8
+ par%distance_unit='pc'
+ par%no_photons=262144, par%no_print=262144
+ par%no_photons_fuv=65536
+ par%iseed=1234, par%launch_sequence='sobol'
+ par%nnu_ion=32, par%eion_min=13.598, par%eion_max=100
+ par%tstar=4e4, par%luminosity=3.177837e38
+ par%abund_He=.1
+ par%xHI_init=.001, par%xHeI_init=0, par%xHeII_init=1
+ par%gas_niter=80, par%gas_tol=.005, par%conv_crit='vol'
+ par%conv_drift_test=.true., par%require_convergence=.true.
+ par%te_fixed=1e4, par%solve_te=.false., par%ion_relax=1
+ par%recombination_continuum='on_the_spot'
+ par%dust_density_law='laursen09_live'
+ par%ion_add_dust=.true., par%ion_dust_scatter=.true.
+ par%dust_emis_transport=.false.
+ par%dust_model='astrodust'
+ par%ion_dust_kext='../original/kext_D03.dat'
+ par%cext_dust=4.868e-22
+ par%DGR=1, par%Z_global=.0134, par%Z_ref=.0134
+ par%f_ion_dust=.01, par%f_pah=0
+ ! Preserve the historical live gate's gas-physics choices.
+ par%charge_exchange_heating=.false., par%hei_metastable_coupling=.false.
+ par%twophoton_quenching='lumped_ne'
+ par%hei_on_the_spot=.false., par%heii_on_the_spot=.false.
+ par%helium_charge_exchange=.false.
+ par%source_geometry='point'
+ par%emis_output=.true., par%file_format='hdf5'
+ par%out_file='live.h5'
+/

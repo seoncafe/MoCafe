@@ -4,6 +4,7 @@ module parameter_input_mod
   implicit none
   private
   public :: parameter_group, check_character_keys
+  logical, public :: explicit_line_optics=.false., explicit_luminosity=.false.
   character(*), parameter :: blanks=' '//achar(9), newline=achar(10)
   character(*), parameter :: identifier='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'
 contains
@@ -90,6 +91,12 @@ contains
           call parameter_assignment(input,i,token,p,first,last,assignment)
           if(assignment) then
              key=token
+             select case(key)
+             case('cext_dust','albedo','hgg')
+                explicit_line_optics=.true.
+             case('luminosity')
+                explicit_luminosity=.true.
+             end select
              capacity=character_capacity(key)
              if(capacity>0.and.last>=first.and.first>0) capacity=max(1,min(capacity,last)-first+1)
              i=p
@@ -156,7 +163,7 @@ contains
     enddo
     if(start==p) return
     key=lower_case(input(start:p-1))
-    array_key=key=='src_spectrum'.or.key=='src_geometry'
+    array_key=key=='src_spectrum'.or.key=='src_geometry'.or.key=='mochii_emis_block'
     selectors=0
     call skip_space(input,p)
     do while(p<=len(input))
@@ -272,6 +279,10 @@ contains
     ! Use the component lengths of params_type, including the two arrays.
     ! Keep the list in step with the character components of that type.
     select case(key)
+    case('mochii_emis_file')
+       capacity=len(par%mochii_emis_file)
+    case('mochii_emis_block')
+       capacity=len(par%mochii_emis_block)
     case('geometry')
        capacity=len(par%geometry)
     case('density_zprofile')

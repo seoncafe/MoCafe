@@ -1,8 +1,10 @@
 module setup_mod
+  use mochii_optics_mod, only: prepare_mochii_optics
 contains
 !+++++++++++++++++++++++++++++++++++++++++++
   subroutine read_input
   use define
+  use parameter_input_mod, only: explicit_line_optics
   use read_generic_amr_mod, only: amr_box_length
   use utility
   use parameter_input_mod, only: parameter_group, check_character_keys
@@ -35,6 +37,17 @@ contains
   if (status /= 0) error stop 'Input file '//model_infile//', group &parameters: '//trim(msg)
   call check_character_keys(model_infile)
   close(unit)
+  if (par%mochii_emis_file /= '') then
+     if (par%grid_type=='clump'.or.par%use_clump_medium.or.par%xy_periodic.or.par%z_symmetry.or. &
+         par%xyz_symmetry.or.par%reduce_factor/=1.or.par%rmax>0.or.par%geometry/='') &
+         error stop 'MoCHII emission requires the full original AMR or Cartesian box'
+     if (par%use_sed.or.listed_sources().or.par%source_geometry/='point'.or.par%use_ag_list.or. &
+         par%use_tau_list.or.par%taumax>0.or.par%tauhomo>0.or.par%scatt_mat_file/=''.or. &
+         par%ext_intensity>0.or.par%ext_spectrum/=''.or.par%ext_tstar>0.or.explicit_line_optics) &
+         error stop 'MoCHII emission requires a single grey line, table optics, and internal illumination'
+  else if (any(par%mochii_emis_block/='').or.any(par%mochii_emis_wavelength/=0)) then
+     error stop 'MoCHII line selection requires mochii_emis_file'
+  end if
 
   !--- Resolve the SEDust data directory relative to the executable when the
   !--- user leaves par%sed_datadir blank, so a fresh checkout runs dust emission
@@ -456,6 +469,9 @@ contains
      end block
   endif
 
+  if (par%mochii_emis_file /= '') then
+     call prepare_mochii_optics()
+  end if
   if (mpar%p_rank == 0) then
      write(*,'(a)')        ''
      write(*,'(3a)')       '+++++ ',trim(model_infile),' +++++'

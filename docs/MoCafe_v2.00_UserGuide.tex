@@ -780,6 +780,72 @@ Cartesian sphere.
 \end{lstlisting}
 
 %=============================================================================
+\section{MoCHII emission lines}
+MoCafe transports an optically thin optical or near-infrared line from the
+final MoCHII leaf grid. Use dust-only transport for lines with negligible gas
+absorption and resonant scattering. Select the MoCHII emissivity file and a
+block with its vacuum wavelength in Angstroms, for example
+\begin{lstlisting}[style=nml]
+ par%dust_model = 'astrodust'
+ par%mochii_emis_file = 'hei_high_density_emis.h5'
+ par%mochii_emis_block(1) = 'h'
+ par%mochii_emis_wavelength(1) = 4862.7
+\end{lstlisting}
+Each block must have a unique transition within relative tolerance $10^{-5}$.
+Up to eight blocks may contribute to one wavelength. The source luminosity
+is the sum of the cell emissivities times their physical volumes.
+Use the original distance unit. For an AMR grid supply the original generic
+leaf table in \pp{amr\_file}. The initial neutral fraction $x_0$ and
+metal mass fraction $Z$ come from its optional \code{xHI} and
+\code{metallicity} columns. For each absent column, and for Cartesian
+runs, supply the original scalar values in \pp{mochii\_xhi\_init}
+(default 1) and \pp{Z\_global}. Children inherit their original leaf's
+values. The effective hydrogen density for extinction is
+\[
+ n_{\rm eff}=(Z/Z_{\rm ref})n_{\rm H}
+ [x_0+f_{\rm ion,dust}(1-x_0)] .
+\]
+
+\paragraph{Dust optics at the line wavelength.}
+With the settings above, MoCafe obtains \pp{cext\_dust}, the extinction
+cross section in cm$^2$ per H nucleus, from Astrodust at the vacuum
+wavelength of the matched H$\beta$ transition. It interpolates the cross
+section, single-scattering albedo (\pp{albedo}), and mean scattering cosine
+(\pp{hgg}) linearly in $\log\lambda$. Leave these three parameters unset
+in the line-source namelist. An explicit \pp{kext\_file} takes precedence
+over \pp{dust\_model} for all three properties. Its first four columns
+are wavelength in microns, albedo, mean scattering cosine, and extinction
+cross section per H nucleus.
+
+By default, MoCafe uses the table's absolute cross section. To reproduce an
+explicit MoCHII reference value, set \pp{mochii\_cext\_ref} to that cross
+section and \pp{lambda\_ref} to its wavelength in microns. For example,
+\file{examples/mochii\_live/hbeta.in} uses the D03 table and a reference
+cross section of $4.868\times10^{-22}$ cm$^2$ per H nucleus at
+$0.55\,\mu{\rm m}$. The H$\beta$ cross section is then
+\[
+ \sigma_{\rm ext}({\rm H}\beta) =
+ (4.868\times10^{-22}\ {\rm cm}^2\,{\rm H}^{-1})
+ \frac{\sigma_{\rm table}(0.48627\,\mu{\rm m})}
+      {\sigma_{\rm table}(0.55\,\mu{\rm m})}.
+\]
+To reproduce an original static model's optical-depth target, copy it to
+\pp{mochii\_taumax} or \pp{mochii\_tauhomo}.
+
+Both dusty and dust-free MoCHII inputs use the static distribution above.
+A source computed with \code{global\_dgr}, \code{from\_file}, or
+\code{laursen09\_live} retains its original gas emissivities. Its original
+dust distribution can differ from the one used for imaging.
+Users must verify negligible gas optical depth for each selected line.
+For example, the metastable helium line near 10833 Angstroms is optically
+thick in the high-density example.
+
+The initial grid sets the normalization once. The source retains the original
+emissivities even if the adopted dust could affect the ionization balance.
+The six axis optical depths at 912 Angstroms help assess this approximation.
+The H$\beta$ example and its executed notebook are in
+\file{examples/mochii\_line/}.
+
 \section{Output Products}
 %=============================================================================
 The input contains one \code{\&parameters} namelist. Only whitespace

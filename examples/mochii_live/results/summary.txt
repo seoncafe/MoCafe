@@ -1,0 +1,14 @@
+wavelength_angstrom: 4862.7
+leaf_count: 4096
+gas_iterations: 25
+luminosity_erg_s: 4.558384165858706e+36
+line_list_luminosity_erg_s: 4.558384e+36
+flux_erg_s_cm2.Direct0: 3.809787140797e-08
+flux_erg_s_cm2.Direct: 3.785763866225e-08
+flux_erg_s_cm2.Scattered: 1.590808745938e-10
+isotropic_analytic_flux_erg_s_cm2: 3.809780579529637e-08
+unattenuated_over_analytic: 1.0000017222166209
+direct_over_unattenuated: 0.9936943263011638
+scattered_fraction_of_observed: 0.004184497677124086
+static_effective_density_over_nH: 0.01099
+live_effective_density_over_nH_range: [0.010012383962181124, 0.9971503518310779]

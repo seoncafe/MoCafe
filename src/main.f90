@@ -1,6 +1,11 @@
   program main
 
   use define
+  use mochii_grid_mod, only: mochii_grid_create, mochii_center_shift, mochii_optical_depths
+  use mochii_source_mod, only: mochii_xyz, mochii_size, mochii_nh, mochii_xhii, mochii_leaf_lum, setup_mochii_source
+  use mochii_optics_mod, only: reference_cext, diagnostic_cext
+  use parameter_input_mod, only: explicit_luminosity
+  use compose_mod, only: Lpacket_tot
   use setup_mod
   use observer_mod
   use grid_mod
@@ -33,14 +38,21 @@
   !--- Initial set up
   call read_input()
   call setup_procedure()
-  select case (trim(par%grid_type))
-  case ('clump')
-     call grid_create_clump(grid)
-  case ('amr')
-     call grid_create_amr(grid)
-  case default
-     call grid_create(grid)
-  end select
+  if (par%mochii_emis_file /= '') then
+     call mochii_grid_create(grid, mochii_xyz, mochii_size, mochii_nh, reference_cext)
+     call setup_mochii_source(grid, mochii_center_shift, explicit_luminosity)
+     Lpacket_tot = par%luminosity / par%nphotons
+     call mochii_optical_depths(mochii_xyz,mochii_size,mochii_xhii,mochii_leaf_lum,diagnostic_cext)
+  else
+     select case (trim(par%grid_type))
+     case ('clump')
+        call grid_create_clump(grid)
+     case ('amr')
+        call grid_create_amr(grid)
+     case default
+        call grid_create(grid)
+     end select
+  end if
   call observer_create()
   if (par%sightline_tau) call make_sightline_tau(grid)
   use_bw = par%use_dustemis .and. trim(par%dust_emission_method) == 'bw01'

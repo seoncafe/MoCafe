@@ -34,9 +34,9 @@ module hdf5io_mod
      integer(int64) :: cur_group  = -1_int64
      integer        :: nsections  = 0
      integer        :: cur_idx    = 0    ! 1-based active section
-     character(len=HDF5_NAME_LEN) :: section_names(HDF5_MAX_SECTIONS) = ''
-     integer        :: ncols(HDF5_MAX_SECTIONS) = 0
-     character(len=HDF5_NAME_LEN) :: col_names(HDF5_MAX_COLS, HDF5_MAX_SECTIONS) = ''
+     character(len=HDF5_NAME_LEN), allocatable :: section_names(:)
+     integer, allocatable :: ncols(:)
+     character(len=HDF5_NAME_LEN), allocatable :: col_names(:,:)
      logical        :: writable   = .false.
   end type hdf5_state_type
 
@@ -141,6 +141,14 @@ contains
     endif
     call h5pclose_f(gcpl, ierr_aux)
   end subroutine create_group_tracked
+
+  subroutine allocate_section_index(state, capacity)
+    type(hdf5_state_type), intent(inout) :: state
+    integer, intent(in) :: capacity
+    allocate(state%section_names(capacity), source=repeat(' ',HDF5_NAME_LEN))
+    allocate(state%ncols(capacity), source=0)
+    allocate(state%col_names(HDF5_MAX_COLS,capacity), source=repeat(' ',HDF5_NAME_LEN))
+  end subroutine allocate_section_index
 
   subroutine begin_new_section(state, status, group_id_out, name_out)
     !-------------------------------------------------------------------------
@@ -324,23 +332,48 @@ contains
     integer(hid_t) :: space_id, dset_id, dtype_id, dcpl_id
     integer :: ierr, ierr_dcpl
     logical :: chunked
+    if (status /= 0) return
+    space_id=-1_hid_t; dset_id=-1_hid_t; dcpl_id=-1_hid_t
     if (bitpix_out == -64) then
        dtype_id = H5T_NATIVE_DOUBLE
     else
        dtype_id = H5T_NATIVE_REAL
     endif
     call h5screate_simple_f(ndim, dims(1:ndim), space_id, ierr)
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call build_chunked_dcpl(ndim, dims, dcpl_id, chunked, ierr_dcpl)
+    if (ierr_dcpl /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     if (chunked) then
        call h5dcreate_f(group_id, trim(name), dtype_id, space_id, dset_id, ierr, dcpl_id)
     else
        call h5dcreate_f(group_id, trim(name), dtype_id, space_id, dset_id, ierr)
     endif
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call h5dwrite_f(dset_id, H5T_NATIVE_REAL, array, dims(1:ndim), ierr)
-    call h5dclose_f(dset_id, ierr)
-    call h5sclose_f(space_id, ierr)
-    if (chunked) call h5pclose_f(dcpl_id, ierr_dcpl)
-    if (ierr /= 0) status = HDF5_ERR_BACKEND
+    if (ierr /= 0) status=HDF5_ERR_BACKEND
+900 continue
+    ! Close every resource that was created, retaining the first failure.
+    if (dset_id >= 0_hid_t) then
+       call h5dclose_f(dset_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (space_id >= 0_hid_t) then
+       call h5sclose_f(space_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (dcpl_id >= 0_hid_t) then
+       call h5pclose_f(dcpl_id, ierr_dcpl)
+       if (ierr_dcpl /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
   end subroutine write_dataset_real32_rank
 
   subroutine write_dataset_real64_rank(group_id, name, array, dims, ndim, bitpix_out, status)
@@ -354,23 +387,48 @@ contains
     integer(hid_t) :: space_id, dset_id, dtype_id, dcpl_id
     integer :: ierr, ierr_dcpl
     logical :: chunked
+    if (status /= 0) return
+    space_id=-1_hid_t; dset_id=-1_hid_t; dcpl_id=-1_hid_t
     if (bitpix_out == -32) then
        dtype_id = H5T_NATIVE_REAL
     else
        dtype_id = H5T_NATIVE_DOUBLE
     endif
     call h5screate_simple_f(ndim, dims(1:ndim), space_id, ierr)
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call build_chunked_dcpl(ndim, dims, dcpl_id, chunked, ierr_dcpl)
+    if (ierr_dcpl /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     if (chunked) then
        call h5dcreate_f(group_id, trim(name), dtype_id, space_id, dset_id, ierr, dcpl_id)
     else
        call h5dcreate_f(group_id, trim(name), dtype_id, space_id, dset_id, ierr)
     endif
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, array, dims(1:ndim), ierr)
-    call h5dclose_f(dset_id, ierr)
-    call h5sclose_f(space_id, ierr)
-    if (chunked) call h5pclose_f(dcpl_id, ierr_dcpl)
-    if (ierr /= 0) status = HDF5_ERR_BACKEND
+    if (ierr /= 0) status=HDF5_ERR_BACKEND
+900 continue
+    ! Close every resource that was created, retaining the first failure.
+    if (dset_id >= 0_hid_t) then
+       call h5dclose_f(dset_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (space_id >= 0_hid_t) then
+       call h5sclose_f(space_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (dcpl_id >= 0_hid_t) then
+       call h5pclose_f(dcpl_id, ierr_dcpl)
+       if (ierr_dcpl /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
   end subroutine write_dataset_real64_rank
 
   subroutine write_dataset_int32_rank(group_id, name, array, dims, ndim, status)
@@ -383,18 +441,43 @@ contains
     integer(hid_t) :: space_id, dset_id, dcpl_id
     integer :: ierr, ierr_dcpl
     logical :: chunked
+    if (status /= 0) return
+    space_id=-1_hid_t; dset_id=-1_hid_t; dcpl_id=-1_hid_t
     call h5screate_simple_f(ndim, dims(1:ndim), space_id, ierr)
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call build_chunked_dcpl(ndim, dims, dcpl_id, chunked, ierr_dcpl)
+    if (ierr_dcpl /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     if (chunked) then
        call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dset_id, ierr, dcpl_id)
     else
        call h5dcreate_f(group_id, trim(name), H5T_NATIVE_INTEGER, space_id, dset_id, ierr)
     endif
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call h5dwrite_f(dset_id, H5T_NATIVE_INTEGER, array, dims(1:ndim), ierr)
-    call h5dclose_f(dset_id, ierr)
-    call h5sclose_f(space_id, ierr)
-    if (chunked) call h5pclose_f(dcpl_id, ierr_dcpl)
-    if (ierr /= 0) status = HDF5_ERR_BACKEND
+    if (ierr /= 0) status=HDF5_ERR_BACKEND
+900 continue
+    ! Close every resource that was created, retaining the first failure.
+    if (dset_id >= 0_hid_t) then
+       call h5dclose_f(dset_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (space_id >= 0_hid_t) then
+       call h5sclose_f(space_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (dcpl_id >= 0_hid_t) then
+       call h5pclose_f(dcpl_id, ierr_dcpl)
+       if (ierr_dcpl /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
   end subroutine write_dataset_int32_rank
 
 !=============================================================================
@@ -434,6 +517,7 @@ contains
        status = HDF5_ERR_BACKEND
        return
     endif
+    call allocate_section_index(state,HDF5_MAX_SECTIONS)
     state%file_id  = int(file_id, int64)
     state%cur_group= state%file_id     ! attributes go on root until first section
     state%cur_idx  = 0
@@ -514,6 +598,7 @@ contains
     call h5gget_info_f(int(state%file_id, hid_t), storage_type, nlinks, max_corder, ierr)
     if (ierr /= 0) then; status = HDF5_ERR_BACKEND; return; endif
 
+    call allocate_section_index(state,max(nlinks,HDF5_MAX_SECTIONS))
     state%nsections = 0
     do idx = 0_hsize_t, int(nlinks - 1, hsize_t)
        name_size = HDF5_NAME_LEN
@@ -536,7 +621,6 @@ contains
        call h5oclose_f(oid, ierr)
        if (type_ /= H5I_GROUP_F) cycle
 
-       if (state%nsections >= HDF5_MAX_SECTIONS) exit
        state%nsections = state%nsections + 1
        state%section_names(state%nsections) = trim(nm)
 
@@ -1536,16 +1620,33 @@ contains
     integer(hsize_t) :: dims(1)
     integer(hid_t) :: space_id, dset_id
     integer :: ierr
+    if (status /= 0) return
+    space_id=-1_hid_t; dset_id=-1_hid_t
     call ensure_table_section(state, status); if (status /= 0) return
     dims(1) = size(array)
     call h5screate_simple_f(1, dims, space_id, ierr)
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call h5dcreate_f(int(state%cur_group, hid_t), trim(colname), &
                      H5T_STD_I64LE, space_id, dset_id, ierr)
+    if (ierr /= 0) then
+       status=HDF5_ERR_BACKEND
+       goto 900
+    endif
     call h5dwrite_f(dset_id, H5T_STD_I64LE, array, dims, ierr)
-    call h5dclose_f(dset_id, ierr)
-    call h5sclose_f(space_id, ierr)
-    if (ierr /= 0) then; status = HDF5_ERR_BACKEND; return; endif
-    call register_column(state, colname)
+    if (ierr /= 0) status=HDF5_ERR_BACKEND
+900 continue
+    if (dset_id >= 0_hid_t) then
+       call h5dclose_f(dset_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (space_id >= 0_hid_t) then
+       call h5sclose_f(space_id, ierr)
+       if (ierr /= 0.and.status == 0) status=HDF5_ERR_BACKEND
+    endif
+    if (status == 0) call register_column(state, colname)
   end subroutine hdf5_append_table_column_int64
 
 !=============================================================================

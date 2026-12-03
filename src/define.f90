@@ -141,6 +141,11 @@ public
      real(kind=wp)       :: no_photons = 1e5
      real(kind=wp)       :: no_print   = 1e7
      integer       :: iseed        = 0
+     character(len=1024) :: mochii_emis_file = ''
+     character(len=32) :: mochii_emis_block(8) = ''
+     real(wp) :: mochii_emis_wavelength(8) = 0.0_wp  ! vacuum Angstrom
+     real(wp) :: mochii_xhi_init = 1.0_wp
+     real(wp) :: mochii_cext_ref = -1.0_wp, mochii_taumax = -1.0_wp, mochii_tauhomo = -1.0_wp
      !--- source luminosity [erg/s].  Default -999 = unset sentinel: read_input
      !--- maps it to 1.0 (exact legacy) unless an absolute (physical-type)
      !--- source spectrum file will DERIVE it from the file integral.

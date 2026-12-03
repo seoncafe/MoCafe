@@ -1,0 +1,27 @@
+# MoCHII line luminosities (converged by the requested volume tolerance test)
+# H I recombination lines: Storey & Hummer (1995) case B, bilinear (log T, log ne) interpolation
+# (SH95 H I/He II lines use case B; He I Porter lines are case B)
+# metals: n-level solve leaf by leaf
+# L(Hbeta) =   4.558384E+36 erg/s
+# elem stage  lambda[A]      L[erg/s]     L/L(Hbeta)
+   h   1     6564.60   1.30540E+037   2.86374E+000  Halpha
+   h   1     4862.70   4.55838E+036   1.00000E+000  Hbeta
+   h   1     4341.70   2.13491E+036   4.68347E-001  Hgamma
+   h   1     4102.90   1.18042E+036   2.58955E-001  Hdelta
+   h   1    18756.10   1.54358E+036   3.38625E-001  Palpha
+   h   1    12821.60   7.44411E+035   1.63306E-001  Pbeta
+   h   1    21661.20   1.26808E+035   2.78185E-002  Brgamma
+  he   2     1640.40   5.40139E+033   1.18494E-003  HeII1640
+  he   2     4687.00   8.34117E+032   1.82985E-004  HeII4687
+  he   2     3204.00   3.37865E+032   7.41194E-005  HeII3204
+  he   2    10126.40   2.29675E+032   5.03852E-005  HeII10126
+  he   2     5413.00   6.32905E+031   1.38844E-005  HeII5413
+  he   2     4542.90   2.69686E+031   5.91626E-006  HeII4543
+  he   1     3889.73   4.66680E+035   1.02378E-001  HeI3890
+  he   1     4027.34   9.68145E+034   2.12388E-002  HeI4027
+  he   1     4472.74   2.03532E+035   4.46500E-002  HeI4473
+  he   1     5877.27   5.61986E+035   1.23286E-001  HeI5877
+  he   1     6679.99   1.59721E+035   3.50389E-002  HeI6680
+  he   1     7067.17   9.98657E+034   2.19081E-002  HeI7067
+  he   1     7283.36   2.99247E+034   6.56476E-003  HeI7283
+  he   1    10833.22   1.14336E+036   2.50826E-001  HeI10833

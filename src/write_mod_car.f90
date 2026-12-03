@@ -86,29 +86,34 @@ contains
   if (par%use_tau_list .and. par%use_ag_list) then
      !--- 5-D scattered image: (x, y, albedo, hgg, tau)
      call io_append_image(file,obs%scatt_agt,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Scattered','J(x,y,albedo,hgg,tau)',status)
      call write_agt_axes(file)
      call write_common_header(file,obs)
   else if (par%use_tau_list) then
      !--- a,g are singletons (na = ng = 1): collapse to a 3-D image (x, y, tau)
      call io_append_image(file,obs%scatt_agt(:,:,1,1,:),status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Scattered','J(x,y,tau) (intensity)',status)
      call write_tau_axis_keys(file, 3)
      call write_common_header(file,obs)
   else if (par%use_ag_list) then
      !--- 4-D scattered image: (x, y, albedo, hgg)
      call io_append_image(file,obs%scatt_ag,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Scattered','J(x,y,albedo,hgg)',status)
      call write_ag_axes(file)
      call write_common_header(file,obs)
   else if (par%use_sed) then
      !--- 3-D wavelength-resolved scattered image: (x, y, lambda)
      call io_append_image(file,obs%scatt_sed,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Scattered','J(x,y,lambda) (intensity)',status)
      call write_wave_axis_keys(file, 3)
      call write_common_header(file,obs)
   else
      call io_append_image(file,obs%scatt,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Scattered','J(x,y) (intensity)',status)
      call write_common_header(file,obs)
   endif
@@ -117,17 +122,20 @@ contains
   if (par%use_tau_list) then
      !--- 3-D direct image: (x, y, tau)
      call io_append_image(file,obs%direc_t,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Direct','J(x,y,tau) (intensity)',status)
      call write_tau_axis_keys(file, 3)
      call write_common_header(file,obs)
   else if (par%use_sed) then
      !--- 3-D wavelength-resolved direct image: (x, y, lambda)
      call io_append_image(file,obs%direc_sed,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Direct','J(x,y,lambda) (intensity)',status)
      call write_wave_axis_keys(file, 3)
      call write_common_header(file,obs)
   else
      call io_append_image(file,obs%direc,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Direct','J(x,y) (intensity)',status)
      call write_common_header(file,obs)
   endif
@@ -135,11 +143,13 @@ contains
   if (par%save_direc0) then
      if (par%use_sed) then
         call io_append_image(file,obs%direc0_sed,status,bitpix=par%out_bitpix)
+        if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
         call io_put_keyword(file,'EXTNAME','Direct0','J(x,y,lambda) (intensity)',status)
         call write_wave_axis_keys(file, 3)
         call write_common_header(file,obs)
      else
         call io_append_image(file,obs%direc0,status,bitpix=par%out_bitpix)
+        if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
         call io_put_keyword(file,'EXTNAME','Direct0','J(x,y) (intensity)',status)
         call write_common_header(file,obs)
      endif
@@ -149,21 +159,28 @@ contains
   !--- 1-D datasets, so the analysis side does not depend on header keywords.
   if (par%use_sed) then
      call io_append_image(file,sed_wave,status,bitpix=-64)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Wavelength','bin centers [um]',status)
      call io_append_image(file,sed_dwave,status,bitpix=-64)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Dwavelength','bin widths [um]',status)
      call io_append_image(file,sed_cext,status,bitpix=-64)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Cext','C_ext/H [cm^2/H] per bin',status)
      call io_append_image(file,sed_albedo,status,bitpix=-64)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Albedo','dust albedo per bin',status)
      call io_append_image(file,sed_hgg,status,bitpix=-64)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Hgg','asymmetry factor g per bin',status)
      call io_append_image(file,sed_lum,status,bitpix=-64)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Source_lum','source luminosity fraction per bin',status)
   endif
 
   !--- close output file
   call io_close(file,status)
+  if (status /= 0) error stop 'Cannot write or close output file '//trim(filename1)
 
   if (par%use_stokes) then
      !--- open new output file for Stokes parameters.
@@ -186,19 +203,24 @@ contains
 
      !--- write Stokes I, Q, U, V data
      call io_append_image(file,obs%I,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Stokes_I','Stokes I image',status)
      call write_common_header(file,obs)
      call io_append_image(file,obs%Q,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Stokes_Q','Stokes Q image',status)
      call write_common_header(file,obs)
      call io_append_image(file,obs%U,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Stokes_U','Stokes U image',status)
      call write_common_header(file,obs)
      call io_append_image(file,obs%V,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Stokes_V','Stokes V image',status)
      call write_common_header(file,obs)
 
      call io_close(file,status)
+     if (status /= 0) error stop 'Cannot write or close output file '//trim(filename1)
   endif
   end subroutine write_output_peeling
   !-----------------------------------------------------------------
@@ -246,7 +268,11 @@ contains
      call io_put_keyword(file,'taumax',   par%taumax, 'tau_max (z-direction)', status)
      call io_put_keyword(file,'tauhomo',  par%tauhomo,'tau_homo (z-direction)',status)
      call io_put_keyword(file,'TOT_LUM',  reported_source_luminosity(), 'TOTAL luminosity' ,status)
-     call io_put_keyword(file,'src_geom', trim(par%source_geometry),'source geometry',status)
+     if (par%mochii_emis_file /= '') then
+        call io_put_keyword(file,'src_geom','MoCHII','source geometry',status)
+     else
+        call io_put_keyword(file,'src_geom', trim(par%source_geometry),'source geometry',status)
+     endif
      call io_put_keyword(file,'SB_value', 'luminosity/(distance*dist_cm)^2/sr', 'surface brightness value',status)
      call io_put_keyword(file,'SB_unit',  'luminosity unit/distance unit^2/sr', 'surface brightness unit' ,status)
      call io_put_keyword(file,'out_norm', trim(par%output_normalization), 'output normalization' ,status)

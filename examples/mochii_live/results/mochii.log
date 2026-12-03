@@ -1,0 +1,709 @@
+ METALS: set from the input (items it leaves out): use_metals = F, metal_ne = F, metal_heat = F
+ GRAIN: set with the dust (items the input leaves out): grain_pe = T, gas_grain_energy_exchange = T                         
+ FUV: add_fuv = T for the absorbers below 13.6 eV: dust (the input leaves it out)
+ FUV: efuv_min =   4.780 eV, where the 2^3S photoionization cross section starts, below every metal edge (the input leaves it out)
+
++++++ MoCHII: ../mochii_live.in +++++
+ >>> START @ 2026/12/03 01:09:41
+Master-slave scheduling   :              F
+Total ionizing photons    :         262144
+FUV sampling              : separate
+FUV photons               :          65536
+Convergence measure       : vol
+Drift test on the floor   :              T
+Statistical floor stop    :              F
+x_HI relative tolerance   :         0.0500
+Secondary ionization      :              F
+He I 2^3S coupling        :              F
+Dust emission transported :              F
+Metal free-free cooling   :              T
+Metal recomb. photons     : none
+Recombination continuum   : on_the_spot
+Lyman lines               : on_the_spot
+He I on the spot          :              F
+He II on the spot         :              F
+He III cascade transported:              F
+Charge-exchange heating   :              F
+Photon launch sequence    : sobol
+Luminosity reference      : ionizing_band
+Source CDF tolerance      :   1.000000E-08
+QMC scramble seed         :          12345
+ ION: dust kext table = ../original/kext_D03.dat
+ ION: C_ext/H at lambda_ref     =  4.8606E-22
+ ION: cext_dust                 =  4.8680E-22 as given (x  1.00153 of the table)
+ GRID: type       = car
+ GRID: nleaf      =         4096
+ GRID: boxlen     =      8.00000
+ GRID: dust_density_law = laursen09_live
+ GRID: nH_const   =   1.0000E+02
+ GRID: rmax       =      3.80000
+ CAR: Cartesian grid    16   16   16 (raster order, analytic geometry — no tree arrays)
+ GAS: leaf state allocated, nleaf =         4096
+ GAS: x_HI initialized to  1.000000E-03
+ GAS: x_HeI, x_HeII initialized to  0.000000E+00 1.000000E+00
+ GAS: T_e held at    10000.0 K in every leaf (te_fixed; solve_te = F)
+ GAS: He abundance n_He/n_H =   0.1000
+tau_equat (dust) :        4.000E+00
+tau_pole  (dust) :        4.000E+00
+tau_homo  (dust) :        4.000E+00
+ AMR derived: taumax (pole)   =    6.60327E-03
+ AMR derived: tauhomo (volavg)=    6.60327E-03
+ AMR box grid: nx,ny,nz =    16   16   16
+ LINE: diagnostic elements absent from model: n o s
+ ION: align_edges on: 2 interior thresholds, 3 sub-segments (bins each:
+       9 13 10
+ ION: band:   32 ionizing +   8 FUV bins,    4.780 /  13.598 - 100.000 eV
+ ION: Planck spectrum, tstar [K] =   4.0000E+04
+ ION: ionizing luminosity [erg/s] =   3.1778E+38
+ ION: band total with FUV        =   7.0871E+38,  L_FUV/L_ion =  1.230E+00
+ ION: FUV extension, fuv_sampling = separate
+   L(eion_min-eion_max) =   3.177837E+38,  L(efuv_min-eion_min) =   3.909211E+38,  sum/L_band - 1 =   0.00E+00
+   ionizing stratum:         262144 packets of   1.212249E+33 erg/s
+   FUV stratum     :          65536 packets of   5.964982E+33 erg/s
+ ION: continuous band total (sampler) =   7.087048E+38,  L_FUV/L_ion =  1.230E+00
+ ION: sabs at band edges        =    1.023   0.816
+ ION: ssca at band edges        =    1.239   0.674,  g =   0.544  0.988
+ ION: J tally: 4096 leaves,    0.001 GB per MPI rank
+ NLCOOL: no n-level cooling tables built (all ions in the low-density limit).
+---> iteration    1: ionizing-band transport...  @    0.000 mins
+     2.621E+04 photons  @    0.001 mins
+     5.242E+04 photons  @    0.001 mins
+     7.864E+04 photons  @    0.001 mins
+     1.048E+05 photons  @    0.002 mins
+     1.311E+05 photons  @    0.002 mins
+     1.573E+05 photons  @    0.002 mins
+     1.835E+05 photons  @    0.003 mins
+     2.097E+05 photons  @    0.003 mins
+     2.359E+05 photons  @    0.003 mins
+     2.621E+05 photons  @    0.003 mins
+     2.883E+05 photons  @    0.004 mins
+     3.145E+05 photons  @    0.004 mins
+ ION: launched L, ionizing stratum =   3.177837000000000E+38,  /L(eion_min-eion_max) - 1 =   0.00E+00
+ ION: launched L, FUV stratum      =   3.909210831742548E+38,  /L(efuv_min-eion_min) - 1 =   0.00E+00
+ ION: launched L, both strata      =   7.087047831742548E+38,  /L_band - 1               =   0.00E+00
+ ION: continuous scored path segments direct/scattered = 4531218 2038733
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  2.916824E+38  4.170224E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   2.887567E+38  4.199481E+38  0.000000E+00  (0 lost flights)
+     iteration    1: max |delta x_HII| =   3.7444E-02,  vol =   1.6266E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) = -1.6209E-02 -1.0751E-02  0.0000E+00
+                  x_HI within  5.00%:    0.00 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.627E-02,  (rho needs 4 iterations),  s =   0.00E+00 t =    0.00
+                  fixed point  He0-He+: d =   1.075E-02,  (rho needs 4 iterations),  s =   0.00E+00 t =    0.00
+                  (the stopping test needs 8 iterations)
+                  max H balance residual =   1.9580E-10,  vol =   1.3737E-10
+---> iteration    2: ionizing-band transport...  @    0.004 mins
+     2.621E+04 photons  @    0.005 mins
+     5.242E+04 photons  @    0.005 mins
+     7.864E+04 photons  @    0.005 mins
+     1.048E+05 photons  @    0.005 mins
+     1.311E+05 photons  @    0.006 mins
+     1.573E+05 photons  @    0.006 mins
+     1.835E+05 photons  @    0.006 mins
+     2.097E+05 photons  @    0.007 mins
+     2.359E+05 photons  @    0.007 mins
+     2.621E+05 photons  @    0.007 mins
+     2.883E+05 photons  @    0.008 mins
+     3.145E+05 photons  @    0.008 mins
+ ION: continuous scored path segments direct/scattered = 4531218 1330418
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  3.307406E+38  3.779642E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   3.263117E+38  3.823931E+38  0.000000E+00  (0 lost flights)
+     iteration    2: max |delta x_HII| =   8.9351E-01,  vol =   3.7515E-01
+                  signed vol delta (x_HII, He0-He+, He+-He2+) = -3.7484E-01 -1.8851E-01  0.0000E+00
+                  x_HI within  5.00%:    0.00 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   3.752E-01,  (rho needs 4 iterations),  s =  -1.96E-01 t =    1.09
+                  fixed point  He0-He+: d =   1.885E-01,  (rho needs 4 iterations),  s =  -9.96E-02 t =    1.12
+                  (the stopping test needs 8 iterations)
+                  max H balance residual =   1.9982E-10,  vol =   1.1010E-10
+---> iteration    3: ionizing-band transport...  @    0.008 mins
+     2.621E+04 photons  @    0.008 mins
+     5.242E+04 photons  @    0.009 mins
+     7.864E+04 photons  @    0.009 mins
+     1.048E+05 photons  @    0.009 mins
+     1.311E+05 photons  @    0.010 mins
+     1.573E+05 photons  @    0.010 mins
+     1.835E+05 photons  @    0.010 mins
+     2.097E+05 photons  @    0.010 mins
+     2.359E+05 photons  @    0.011 mins
+     2.621E+05 photons  @    0.011 mins
+     2.883E+05 photons  @    0.011 mins
+     3.145E+05 photons  @    0.012 mins
+ ION: continuous scored path segments direct/scattered = 4241441 1162841
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.225569E+38  2.861479E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   3.919892E+38  3.167156E+38  0.000000E+00  (0 lost flights)
+     iteration    3: max |delta x_HII| =   6.3031E-01,  vol =   3.3416E-01
+                  signed vol delta (x_HII, He0-He+, He+-He2+) = -3.3306E-01 -4.4344E-01  0.0000E+00
+                  x_HI within  5.00%:    3.02 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   3.342E-01,  (rho needs 4 iterations),  s =  -2.41E-01 t =    2.13
+                  fixed point  He0-He+: d =   4.437E-01,  (rho needs 4 iterations),  s =  -2.14E-01 t =    1.71
+                  (the stopping test needs 8 iterations)
+                  max H balance residual =   1.9937E-10,  vol =   8.0155E-11
+---> iteration    4: ionizing-band transport...  @    0.012 mins
+     2.621E+04 photons  @    0.012 mins
+     5.242E+04 photons  @    0.012 mins
+     7.864E+04 photons  @    0.013 mins
+     1.048E+05 photons  @    0.013 mins
+     1.311E+05 photons  @    0.013 mins
+     1.573E+05 photons  @    0.014 mins
+     1.835E+05 photons  @    0.014 mins
+     2.097E+05 photons  @    0.014 mins
+     2.359E+05 photons  @    0.014 mins
+     2.621E+05 photons  @    0.015 mins
+     2.883E+05 photons  @    0.015 mins
+     3.145E+05 photons  @    0.015 mins
+ ION: continuous scored path segments direct/scattered = 3894207 1211180
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.708657E+38  2.378391E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.301672E+38  2.785376E+38  0.000000E+00  (0 lost flights)
+     iteration    4: max |delta x_HII| =   1.6300E-01,  vol =   3.7251E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) = -3.2679E-02 -1.2799E-01  0.0000E+00
+                  x_HI within  5.00%:   59.11 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   3.725E-02,  rho =   1.267E+00,  (not decaying),  s =  -1.89E-01 t =    1.98
+                  fixed point  He0-He+: d =   1.291E-01,  rho =   2.296E+00,  (not decaying),  s =  -1.93E-01 t =    2.11
+                  (the stopping test needs 8 iterations)
+                  max H balance residual =   1.9995E-10,  vol =   6.8035E-11
+---> iteration    5: ionizing-band transport...  @    0.016 mins
+     2.621E+04 photons  @    0.016 mins
+     5.242E+04 photons  @    0.016 mins
+     7.864E+04 photons  @    0.016 mins
+     1.048E+05 photons  @    0.017 mins
+     1.311E+05 photons  @    0.017 mins
+     1.573E+05 photons  @    0.017 mins
+     1.835E+05 photons  @    0.018 mins
+     2.097E+05 photons  @    0.018 mins
+     2.359E+05 photons  @    0.018 mins
+     2.621E+05 photons  @    0.018 mins
+     2.883E+05 photons  @    0.019 mins
+     3.145E+05 photons  @    0.019 mins
+ ION: continuous scored path segments direct/scattered = 3863795 1232215
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.741016E+38  2.346032E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.328058E+38  2.758990E+38  0.000000E+00  (0 lost flights)
+     iteration    5: max |delta x_HII| =   1.7375E-01,  vol =   3.9164E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  3.9147E-02 -1.1919E-02  0.0000E+00
+                  x_HI within  5.00%:   68.43 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   3.916E-02,  rho =   9.463E-01,  e =   1.237E+00,  s =  -1.44E-01 t =    1.65
+                  fixed point  He0-He+: d =   1.626E-02,  rho =   1.046E+00,  (not decaying),  s =  -1.57E-01 t =    1.97
+                  (the stopping test needs 8 iterations)
+                  max H balance residual =   1.9986E-10,  vol =   7.1032E-11
+---> iteration    6: ionizing-band transport...  @    0.019 mins
+     2.621E+04 photons  @    0.020 mins
+     5.242E+04 photons  @    0.020 mins
+     7.864E+04 photons  @    0.020 mins
+     1.048E+05 photons  @    0.020 mins
+     1.311E+05 photons  @    0.021 mins
+     1.573E+05 photons  @    0.021 mins
+     1.835E+05 photons  @    0.021 mins
+     2.097E+05 photons  @    0.022 mins
+     2.359E+05 photons  @    0.022 mins
+     2.621E+05 photons  @    0.022 mins
+     2.883E+05 photons  @    0.023 mins
+     3.145E+05 photons  @    0.023 mins
+ ION: continuous scored path segments direct/scattered = 3890743 1239983
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.698190E+38  2.388858E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.293440E+38  2.793607E+38  0.000000E+00  (0 lost flights)
+     iteration    6: max |delta x_HII| =   1.5805E-01,  vol =   4.6816E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  4.6816E-02  1.9554E-02  0.0000E+00
+                  x_HI within  5.00%:   67.51 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   4.682E-02,  rho =   9.000E-01,  e =   4.980E-01,  s =  -1.12E-01 t =    1.44
+                  fixed point  He0-He+: d =   1.973E-02,  rho =   8.533E-01,  e =   2.261E-01,  s =  -1.27E-01 t =    1.79
+                  (the stopping test needs 8 iterations)
+                  max H balance residual =   1.9954E-10,  vol =   7.1999E-11
+---> iteration    7: ionizing-band transport...  @    0.023 mins
+     2.621E+04 photons  @    0.023 mins
+     5.242E+04 photons  @    0.024 mins
+     7.864E+04 photons  @    0.024 mins
+     1.048E+05 photons  @    0.024 mins
+     1.311E+05 photons  @    0.025 mins
+     1.573E+05 photons  @    0.025 mins
+     1.835E+05 photons  @    0.025 mins
+     2.097E+05 photons  @    0.025 mins
+     2.359E+05 photons  @    0.026 mins
+     2.621E+05 photons  @    0.026 mins
+     2.883E+05 photons  @    0.026 mins
+     3.145E+05 photons  @    0.027 mins
+ ION: continuous scored path segments direct/scattered = 3928225 1244004
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.644706E+38  2.442342E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.249360E+38  2.837687E+38  0.000000E+00  (0 lost flights)
+     iteration    7: max |delta x_HII| =   1.5336E-01,  vol =   4.0953E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  4.0953E-02  2.5707E-02  0.0000E+00
+                  x_HI within  5.00%:   71.55 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   4.095E-02,  rho =   8.814E-01,  e =   3.378E-01,  s =  -9.00E-02 t =    1.30
+                  fixed point  He0-He+: d =   2.573E-02,  rho =   8.304E-01,  e =   1.444E-01,  s =  -1.05E-01 t =    1.65
+                  (the stopping test needs 8 iterations)
+                  max H balance residual =   1.9991E-10,  vol =   7.6984E-11
+---> iteration    8: ionizing-band transport...  @    0.027 mins
+     2.621E+04 photons  @    0.027 mins
+     5.242E+04 photons  @    0.028 mins
+     7.864E+04 photons  @    0.028 mins
+     1.048E+05 photons  @    0.028 mins
+     1.311E+05 photons  @    0.028 mins
+     1.573E+05 photons  @    0.029 mins
+     1.835E+05 photons  @    0.029 mins
+     2.097E+05 photons  @    0.029 mins
+     2.359E+05 photons  @    0.030 mins
+     2.621E+05 photons  @    0.030 mins
+     2.883E+05 photons  @    0.030 mins
+     3.145E+05 photons  @    0.030 mins
+ ION: continuous scored path segments direct/scattered = 3962204 1246079
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.596127E+38  2.490921E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.211261E+38  2.875786E+38  0.000000E+00  (0 lost flights)
+     iteration    8: max |delta x_HII| =   1.1133E-01,  vol =   3.3654E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  3.3654E-02  2.4246E-02  0.0000E+00
+                  x_HI within  5.00%:   74.14 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   3.365E-02,  rho =   8.686E-01,  e =   2.464E-01,  s =  -7.45E-02 t =    1.20
+                  fixed point  He0-He+: d =   2.429E-02,  rho =   8.299E-01,  e =   1.190E-01,  s =  -8.91E-02 t =    1.54
+                  max H balance residual =   1.9993E-10,  vol =   7.9723E-11
+---> iteration    9: ionizing-band transport...  @    0.031 mins
+     2.621E+04 photons  @    0.031 mins
+     5.242E+04 photons  @    0.031 mins
+     7.864E+04 photons  @    0.032 mins
+     1.048E+05 photons  @    0.032 mins
+     1.311E+05 photons  @    0.032 mins
+     1.573E+05 photons  @    0.032 mins
+     1.835E+05 photons  @    0.033 mins
+     2.097E+05 photons  @    0.033 mins
+     2.359E+05 photons  @    0.033 mins
+     2.621E+05 photons  @    0.034 mins
+     2.883E+05 photons  @    0.034 mins
+     3.145E+05 photons  @    0.034 mins
+ ION: continuous scored path segments direct/scattered = 3991666 1251920
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.555214E+38  2.531834E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.179599E+38  2.907449E+38  0.000000E+00  (0 lost flights)
+     iteration    9: max |delta x_HII| =   1.0157E-01,  vol =   2.7093E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  2.7093E-02  2.0914E-02  0.0000E+00
+                  x_HI within  5.00%:   74.14 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   2.709E-02,  rho =   7.046E-01,  e =   4.554E-02,  s =  -6.91E-02 t =    1.10
+                  fixed point  He0-He+: d =   2.095E-02,  rho =   6.628E-01,  e =   2.373E-02,  s =  -8.52E-02 t =    1.45
+                  max H balance residual =   1.9990E-10,  vol =   7.7528E-11
+---> iteration   10: ionizing-band transport...  @    0.034 mins
+     2.621E+04 photons  @    0.035 mins
+     5.242E+04 photons  @    0.035 mins
+     7.864E+04 photons  @    0.035 mins
+     1.048E+05 photons  @    0.036 mins
+     1.311E+05 photons  @    0.036 mins
+     1.573E+05 photons  @    0.036 mins
+     1.835E+05 photons  @    0.037 mins
+     2.097E+05 photons  @    0.037 mins
+     2.359E+05 photons  @    0.037 mins
+     2.621E+05 photons  @    0.037 mins
+     2.883E+05 photons  @    0.038 mins
+     3.145E+05 photons  @    0.038 mins
+ ION: continuous scored path segments direct/scattered = 4014653 1250727
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.521648E+38  2.565400E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.151389E+38  2.935659E+38  0.000000E+00  (0 lost flights)
+     iteration   10: max |delta x_HII| =   8.3079E-02,  vol =   2.1392E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  2.1391E-02  1.7530E-02  0.0000E+00
+                  x_HI within  5.00%:   75.70 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   2.139E-02,  rho =   7.749E-01,  e =   6.410E-02,  s =  -1.96E-02 t =    0.43
+                  fixed point  He0-He+: d =   1.758E-02,  rho =   6.978E-01,  e =   2.483E-02,  s =  -5.94E-02 t =    1.03
+                  max H balance residual =   1.9980E-10,  vol =   7.5028E-11
+---> iteration   11: ionizing-band transport...  @    0.038 mins
+     2.621E+04 photons  @    0.038 mins
+     5.242E+04 photons  @    0.039 mins
+     7.864E+04 photons  @    0.039 mins
+     1.048E+05 photons  @    0.039 mins
+     1.311E+05 photons  @    0.040 mins
+     1.573E+05 photons  @    0.040 mins
+     1.835E+05 photons  @    0.040 mins
+     2.097E+05 photons  @    0.041 mins
+     2.359E+05 photons  @    0.041 mins
+     2.621E+05 photons  @    0.041 mins
+     2.883E+05 photons  @    0.041 mins
+     3.145E+05 photons  @    0.042 mins
+ ION: continuous scored path segments direct/scattered = 4033200 1251645
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.494731E+38  2.592317E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.131935E+38  2.955113E+38  0.000000E+00  (0 lost flights)
+     iteration   11: max |delta x_HII| =   6.2047E-02,  vol =   1.6942E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  1.6901E-02  1.4108E-02  0.0000E+00
+                  x_HI within  5.00%:   75.32 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.694E-02,  rho =   8.838E-01,  e =   1.546E-01,  s =   2.42E-02 t =    2.72
+                  fixed point  He0-He+: d =   1.416E-02,  rho =   8.369E-01,  e =   6.772E-02,  s =  -2.23E-03 t =    0.12
+                  max H balance residual =   1.9997E-10,  vol =   7.9059E-11
+---> iteration   12: ionizing-band transport...  @    0.042 mins
+     2.621E+04 photons  @    0.042 mins
+     5.242E+04 photons  @    0.043 mins
+     7.864E+04 photons  @    0.043 mins
+     1.048E+05 photons  @    0.043 mins
+     1.311E+05 photons  @    0.043 mins
+     1.573E+05 photons  @    0.044 mins
+     1.835E+05 photons  @    0.044 mins
+     2.097E+05 photons  @    0.044 mins
+     2.359E+05 photons  @    0.045 mins
+     2.621E+05 photons  @    0.045 mins
+     2.883E+05 photons  @    0.045 mins
+     3.145E+05 photons  @    0.045 mins
+ ION: continuous scored path segments direct/scattered = 4048606 1253686
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.473242E+38  2.613806E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.113717E+38  2.973330E+38  0.000000E+00  (0 lost flights)
+     iteration   12: max |delta x_HII| =   5.8472E-02,  vol =   1.3849E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  1.3849E-02  1.0986E-02  0.0000E+00
+                  x_HI within  5.00%:   75.00 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.385E-02,  rho =   8.412E-01,  e =   8.004E-02,  s =   3.00E-02 t =    7.04
+                  fixed point  He0-He+: d =   1.105E-02,  rho =   9.349E-01,  e =   2.055E-01,  s =   1.51E-02 t =    3.58
+                  max H balance residual =   1.9986E-10,  vol =   8.4696E-11
+---> iteration   13: ionizing-band transport...  @    0.046 mins
+     2.621E+04 photons  @    0.046 mins
+     5.242E+04 photons  @    0.046 mins
+     7.864E+04 photons  @    0.047 mins
+     1.048E+05 photons  @    0.047 mins
+     1.311E+05 photons  @    0.047 mins
+     1.573E+05 photons  @    0.047 mins
+     1.835E+05 photons  @    0.048 mins
+     2.097E+05 photons  @    0.048 mins
+     2.359E+05 photons  @    0.048 mins
+     2.621E+05 photons  @    0.049 mins
+     2.883E+05 photons  @    0.049 mins
+     3.145E+05 photons  @    0.049 mins
+ ION: continuous scored path segments direct/scattered = 4061650 1255519
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.455548E+38  2.631500E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.099896E+38  2.987151E+38  0.000000E+00  (0 lost flights)
+     iteration   13: max |delta x_HII| =   5.8242E-02,  vol =   1.1580E-02
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  1.1580E-02  8.4940E-03  0.0000E+00
+                  x_HI within  5.00%:   80.17 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.158E-02,  rho =   8.120E-01,  e =   4.951E-02,  s =   2.65E-02 t =    5.79
+                  fixed point  He0-He+: d =   8.541E-03,  rho =   8.681E-01,  e =   6.703E-02,  s =   1.77E-02 t =    8.16
+                  max H balance residual =   1.9982E-10,  vol =   8.8826E-11
+---> iteration   14: ionizing-band transport...  @    0.049 mins
+     2.621E+04 photons  @    0.050 mins
+     5.242E+04 photons  @    0.050 mins
+     7.864E+04 photons  @    0.050 mins
+     1.048E+05 photons  @    0.051 mins
+     1.311E+05 photons  @    0.051 mins
+     1.573E+05 photons  @    0.051 mins
+     1.835E+05 photons  @    0.051 mins
+     2.097E+05 photons  @    0.052 mins
+     2.359E+05 photons  @    0.052 mins
+     2.621E+05 photons  @    0.052 mins
+     2.883E+05 photons  @    0.053 mins
+     3.145E+05 photons  @    0.053 mins
+ ION: continuous scored path segments direct/scattered = 4072989 1257565
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.440694E+38  2.646353E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.088707E+38  2.998340E+38  0.000000E+00  (0 lost flights)
+     iteration   14: max |delta x_HII| =   4.9168E-02,  vol =   9.6028E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  9.6027E-03  6.7854E-03  0.0000E+00
+                  x_HI within  5.00%:   82.76 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   9.603E-03,  rho =   8.097E-01,  e =   3.961E-02,  s =   2.19E-02 t =    5.53
+                  fixed point  He0-He+: d =   6.840E-03,  rho =   8.203E-01,  e =   3.341E-02,  s =   1.61E-02 t =    6.36
+                  max H balance residual =   1.9998E-10,  vol =   8.5045E-11
+---> iteration   15: ionizing-band transport...  @    0.053 mins
+     2.621E+04 photons  @    0.053 mins
+     5.242E+04 photons  @    0.054 mins
+     7.864E+04 photons  @    0.054 mins
+     1.048E+05 photons  @    0.054 mins
+     1.311E+05 photons  @    0.055 mins
+     1.573E+05 photons  @    0.055 mins
+     1.835E+05 photons  @    0.055 mins
+     2.097E+05 photons  @    0.055 mins
+     2.359E+05 photons  @    0.056 mins
+     2.621E+05 photons  @    0.056 mins
+     2.883E+05 photons  @    0.056 mins
+     3.145E+05 photons  @    0.057 mins
+ ION: continuous scored path segments direct/scattered = 4082248 1253866
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.428309E+38  2.658738E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.078386E+38  3.008661E+38  0.000000E+00  (0 lost flights)
+     iteration   15: max |delta x_HII| =   4.4933E-02,  vol =   7.9238E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  7.9222E-03  5.5162E-03  0.0000E+00
+                  x_HI within  5.00%:   82.76 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   7.924E-03,  rho =   8.134E-01,  e =   3.357E-02,  s =   1.77E-02 t =    5.56
+                  fixed point  He0-He+: d =   5.568E-03,  rho =   8.040E-01,  e =   2.311E-02,  s =   1.36E-02 t =    5.61
+                  max H balance residual =   1.9993E-10,  vol =   8.9608E-11
+---> iteration   16: ionizing-band transport...  @    0.057 mins
+     2.621E+04 photons  @    0.057 mins
+     5.242E+04 photons  @    0.058 mins
+     7.864E+04 photons  @    0.058 mins
+     1.048E+05 photons  @    0.058 mins
+     1.311E+05 photons  @    0.058 mins
+     1.573E+05 photons  @    0.059 mins
+     1.835E+05 photons  @    0.059 mins
+     2.097E+05 photons  @    0.059 mins
+     2.359E+05 photons  @    0.060 mins
+     2.621E+05 photons  @    0.060 mins
+     2.883E+05 photons  @    0.060 mins
+     3.145E+05 photons  @    0.061 mins
+ ION: continuous scored path segments direct/scattered = 4090442 1256377
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.418041E+38  2.669006E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.070682E+38  3.016366E+38  0.000000E+00  (0 lost flights)
+     iteration   16: max |delta x_HII| =   4.4065E-02,  vol =   6.4234E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  6.4228E-03  4.4997E-03  0.0000E+00
+                  x_HI within  5.00%:   85.56 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   6.423E-03,  rho =   8.175E-01,  e =   2.857E-02,  s =   1.43E-02 t =    5.71
+                  fixed point  He0-He+: d =   4.555E-03,  rho =   7.988E-01,  e =   1.773E-02,  s =   1.11E-02 t =    5.29
+                  max H balance residual =   1.9995E-10,  vol =   8.7852E-11
+---> iteration   17: ionizing-band transport...  @    0.061 mins
+     2.621E+04 photons  @    0.061 mins
+     5.242E+04 photons  @    0.061 mins
+     7.864E+04 photons  @    0.062 mins
+     1.048E+05 photons  @    0.062 mins
+     1.311E+05 photons  @    0.062 mins
+     1.573E+05 photons  @    0.063 mins
+     1.835E+05 photons  @    0.063 mins
+     2.097E+05 photons  @    0.063 mins
+     2.359E+05 photons  @    0.063 mins
+     2.621E+05 photons  @    0.064 mins
+     2.883E+05 photons  @    0.064 mins
+     3.145E+05 photons  @    0.064 mins
+ ION: continuous scored path segments direct/scattered = 4097231 1255179
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.409680E+38  2.677367E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.063649E+38  3.023398E+38  0.000000E+00  (0 lost flights)
+     iteration   17: max |delta x_HII| =   3.8009E-02,  vol =   5.2460E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  5.2458E-03  3.6567E-03  0.0000E+00
+                  x_HI within  5.00%:   90.52 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   5.246E-03,  rho =   8.212E-01,  e =   2.422E-02,  s =   1.16E-02 t =    5.95
+                  fixed point  He0-He+: d =   3.711E-03,  rho =   7.991E-01,  e =   1.433E-02,  s =   8.95E-03 t =    5.15
+                  max H balance residual =   1.9973E-10,  vol =   8.7909E-11
+---> iteration   18: ionizing-band transport...  @    0.065 mins
+     2.621E+04 photons  @    0.065 mins
+     5.242E+04 photons  @    0.065 mins
+     7.864E+04 photons  @    0.066 mins
+     1.048E+05 photons  @    0.066 mins
+     1.311E+05 photons  @    0.066 mins
+     1.573E+05 photons  @    0.066 mins
+     1.835E+05 photons  @    0.067 mins
+     2.097E+05 photons  @    0.067 mins
+     2.359E+05 photons  @    0.067 mins
+     2.621E+05 photons  @    0.068 mins
+     2.883E+05 photons  @    0.068 mins
+     3.145E+05 photons  @    0.068 mins
+ ION: continuous scored path segments direct/scattered = 4102635 1255289
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.402833E+38  2.684214E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.058972E+38  3.028076E+38  0.000000E+00  (0 lost flights)
+     iteration   18: max |delta x_HII| =   3.3092E-02,  vol =   4.2288E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  4.2256E-03  2.9897E-03  0.0000E+00
+                  x_HI within  5.00%:   93.10 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   4.229E-03,  rho =   8.214E-01,  e =   1.982E-02,  s =   9.47E-03 t =    6.08
+                  fixed point  He0-He+: d =   3.040E-03,  rho =   8.041E-01,  e =   1.213E-02,  s =   7.13E-03 t =    5.22
+                  max H balance residual =   1.9989E-10,  vol =   9.1432E-11
+---> iteration   19: ionizing-band transport...  @    0.068 mins
+     2.621E+04 photons  @    0.069 mins
+     5.242E+04 photons  @    0.069 mins
+     7.864E+04 photons  @    0.069 mins
+     1.048E+05 photons  @    0.070 mins
+     1.311E+05 photons  @    0.070 mins
+     1.573E+05 photons  @    0.070 mins
+     1.835E+05 photons  @    0.070 mins
+     2.097E+05 photons  @    0.071 mins
+     2.359E+05 photons  @    0.071 mins
+     2.621E+05 photons  @    0.071 mins
+     2.883E+05 photons  @    0.072 mins
+     3.145E+05 photons  @    0.072 mins
+ ION: continuous scored path segments direct/scattered = 4107342 1255485
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.397305E+38  2.689742E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.054306E+38  3.032741E+38  0.000000E+00  (0 lost flights)
+     iteration   19: max |delta x_HII| =   2.8170E-02,  vol =   3.4750E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  3.4615E-03  2.2899E-03  0.0000E+00
+                  x_HI within  5.00%:   93.10 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   3.475E-03,  rho =   8.193E-01,  e =   1.590E-02,  s =   7.79E-03 t =    6.01
+                  fixed point  He0-He+: d =   2.425E-03,  rho =   8.089E-01,  e =   1.025E-02,  s =   5.65E-03 t =    5.39
+                  max H balance residual =   1.9995E-10,  vol =   8.7383E-11
+---> iteration   20: ionizing-band transport...  @    0.072 mins
+     2.621E+04 photons  @    0.073 mins
+     5.242E+04 photons  @    0.073 mins
+     7.864E+04 photons  @    0.073 mins
+     1.048E+05 photons  @    0.073 mins
+     1.311E+05 photons  @    0.074 mins
+     1.573E+05 photons  @    0.074 mins
+     1.835E+05 photons  @    0.074 mins
+     2.097E+05 photons  @    0.075 mins
+     2.359E+05 photons  @    0.075 mins
+     2.621E+05 photons  @    0.075 mins
+     2.883E+05 photons  @    0.075 mins
+     3.145E+05 photons  @    0.076 mins
+ ION: continuous scored path segments direct/scattered = 4111244 1257729
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.392768E+38  2.694280E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.050701E+38  3.036346E+38  0.000000E+00  (0 lost flights)
+     iteration   20: max |delta x_HII| =   2.2439E-02,  vol =   2.7992E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  2.7924E-03  1.8000E-03  0.0000E+00
+                  x_HI within  5.00%:   93.53 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   2.799E-03,  rho =   8.157E-01,  e =   1.251E-02,  s =   6.41E-03 t =    5.85
+                  fixed point  He0-He+: d =   1.907E-03,  rho =   8.100E-01,  e =   8.327E-03,  s =   4.50E-03 t =    5.51
+                  max H balance residual =   1.9986E-10,  vol =   9.0095E-11
+---> iteration   21: ionizing-band transport...  @    0.076 mins
+     2.621E+04 photons  @    0.076 mins
+     5.242E+04 photons  @    0.077 mins
+     7.864E+04 photons  @    0.077 mins
+     1.048E+05 photons  @    0.077 mins
+     1.311E+05 photons  @    0.077 mins
+     1.573E+05 photons  @    0.078 mins
+     1.835E+05 photons  @    0.078 mins
+     2.097E+05 photons  @    0.078 mins
+     2.359E+05 photons  @    0.079 mins
+     2.621E+05 photons  @    0.079 mins
+     2.883E+05 photons  @    0.079 mins
+     3.145E+05 photons  @    0.079 mins
+ ION: continuous scored path segments direct/scattered = 4114359 1256061
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.389103E+38  2.697945E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.048858E+38  3.038190E+38  0.000000E+00  (0 lost flights)
+     iteration   21: max |delta x_HII| =   1.7845E-02,  vol =   2.2845E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  2.2831E-03  1.4510E-03  0.0000E+00
+                  x_HI within  5.00%:   97.14 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   2.284E-03,  rho =   8.137E-01,  e =   9.996E-03,  s =   5.24E-03 t =    5.75
+                  fixed point  He0-He+: d =   1.525E-03,  rho =   8.076E-01,  e =   6.539E-03,  s =   3.62E-03 t =    5.47
+                  max H balance residual =   1.9998E-10,  vol =   8.8856E-11
+---> iteration   22: ionizing-band transport...  @    0.080 mins
+     2.621E+04 photons  @    0.080 mins
+     5.242E+04 photons  @    0.080 mins
+     7.864E+04 photons  @    0.081 mins
+     1.048E+05 photons  @    0.081 mins
+     1.311E+05 photons  @    0.081 mins
+     1.573E+05 photons  @    0.081 mins
+     1.835E+05 photons  @    0.082 mins
+     2.097E+05 photons  @    0.082 mins
+     2.359E+05 photons  @    0.082 mins
+     2.621E+05 photons  @    0.083 mins
+     2.883E+05 photons  @    0.083 mins
+     3.145E+05 photons  @    0.083 mins
+ ION: continuous scored path segments direct/scattered = 4116891 1256562
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.386103E+38  2.700945E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.045446E+38  3.041602E+38  0.000000E+00  (0 lost flights)
+     iteration   22: max |delta x_HII| =   1.5588E-02,  vol =   1.8799E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  1.8733E-03  1.1561E-03  0.0000E+00
+                  x_HI within  5.00%:   97.41 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.880E-03,  rho =   8.137E-01,  e =   8.146E-03,  s =   4.28E-03 t =    5.71
+                  fixed point  He0-He+: d =   1.255E-03,  rho =   8.059E-01,  e =   5.197E-03,  s =   2.92E-03 t =    5.35
+                  max H balance residual =   1.9999E-10,  vol =   8.9348E-11
+---> iteration   23: ionizing-band transport...  @    0.083 mins
+     2.621E+04 photons  @    0.084 mins
+     5.242E+04 photons  @    0.084 mins
+     7.864E+04 photons  @    0.084 mins
+     1.048E+05 photons  @    0.085 mins
+     1.311E+05 photons  @    0.085 mins
+     1.573E+05 photons  @    0.085 mins
+     1.835E+05 photons  @    0.085 mins
+     2.097E+05 photons  @    0.086 mins
+     2.359E+05 photons  @    0.086 mins
+     2.621E+05 photons  @    0.086 mins
+     2.883E+05 photons  @    0.087 mins
+     3.145E+05 photons  @    0.087 mins
+ ION: continuous scored path segments direct/scattered = 4118967 1258321
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.383638E+38  2.703410E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.043338E+38  3.043710E+38  0.000000E+00  (0 lost flights)
+     iteration   23: max |delta x_HII| =   1.4252E-02,  vol =   1.5491E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  1.5419E-03  9.3505E-04  0.0000E+00
+                  x_HI within  5.00%:   98.28 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.549E-03,  rho =   8.153E-01,  e =   6.763E-03,  s =   3.48E-03 t =    5.74
+                  fixed point  He0-He+: d =   1.015E-03,  rho =   8.048E-01,  e =   4.151E-03,  s =   2.35E-03 t =    5.23
+                  max H balance residual =   1.9951E-10,  vol =   9.1272E-11
+---> iteration   24: ionizing-band transport...  @    0.087 mins
+     2.621E+04 photons  @    0.087 mins
+     5.242E+04 photons  @    0.088 mins
+     7.864E+04 photons  @    0.088 mins
+     1.048E+05 photons  @    0.088 mins
+     1.311E+05 photons  @    0.089 mins
+     1.573E+05 photons  @    0.089 mins
+     1.835E+05 photons  @    0.089 mins
+     2.097E+05 photons  @    0.089 mins
+     2.359E+05 photons  @    0.090 mins
+     2.621E+05 photons  @    0.090 mins
+     2.883E+05 photons  @    0.090 mins
+     3.145E+05 photons  @    0.091 mins
+ ION: continuous scored path segments direct/scattered = 4120693 1253938
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.381607E+38  2.705440E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.042126E+38  3.044921E+38  0.000000E+00  (0 lost flights)
+     iteration   24: max |delta x_HII| =   1.2642E-02,  vol =   1.2831E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  1.2688E-03  8.1284E-04  0.0000E+00
+                  x_HI within  5.00%:  100.00 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.283E-03,  rho =   8.175E-01,  e =   5.664E-03,  s =   2.84E-03 t =    5.78
+                  fixed point  He0-He+: d =   8.953E-04,  rho =   8.106E-01,  e =   3.605E-03,  s =   1.89E-03 t =    5.22
+                  max H balance residual =   1.9933E-10,  vol =   9.0164E-11
+---> iteration   25: ionizing-band transport...  @    0.091 mins
+     2.621E+04 photons  @    0.091 mins
+     5.242E+04 photons  @    0.092 mins
+     7.864E+04 photons  @    0.092 mins
+     1.048E+05 photons  @    0.092 mins
+     1.311E+05 photons  @    0.092 mins
+     1.573E+05 photons  @    0.093 mins
+     1.835E+05 photons  @    0.093 mins
+     2.097E+05 photons  @    0.093 mins
+     2.359E+05 photons  @    0.094 mins
+     2.621E+05 photons  @    0.094 mins
+     2.883E+05 photons  @    0.094 mins
+     3.145E+05 photons  @    0.094 mins
+ ION: continuous scored path segments direct/scattered = 4121975 1258633
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.379934E+38  2.707114E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.040759E+38  3.046289E+38  0.000000E+00  (0 lost flights)
+     iteration   25: max |delta x_HII| =   1.1910E-02,  vol =   1.0849E-03
+                  signed vol delta (x_HII, He0-He+, He+-He2+) =  1.0731E-03  6.1642E-04  0.0000E+00
+                  x_HI within  5.00%:  100.00 % of leaves,  no packet:   0.00 %
+                  fixed point   x_HII : d =   1.085E-03,  rho =   8.219E-01,  e =   4.883E-03,  s =   2.31E-03 t =    5.90
+                  fixed point  He0-He+: d =   7.839E-04,  rho =   8.211E-01,  e =   3.330E-03,  s =   1.51E-03 t =    5.24
+                  max H balance residual =   1.9984E-10,  vol =   9.2577E-11
+     converged after   25 iterations
+---> final pass: ionizing-band transport...  @    0.095 mins
+     2.621E+04 photons  @    0.095 mins
+     5.242E+04 photons  @    0.095 mins
+     7.864E+04 photons  @    0.096 mins
+     1.048E+05 photons  @    0.096 mins
+     1.311E+05 photons  @    0.096 mins
+     1.573E+05 photons  @    0.096 mins
+     1.835E+05 photons  @    0.097 mins
+     2.097E+05 photons  @    0.097 mins
+     2.359E+05 photons  @    0.097 mins
+     2.621E+05 photons  @    0.098 mins
+     2.883E+05 photons  @    0.098 mins
+     3.145E+05 photons  @    0.098 mins
+ ION: continuous scored path segments direct/scattered = 4123074 1258668
+ ION: continuous H/He direct rates: ACTIVE
+ ION: continuous energy direct split emitted/extinguished/transmitted =   7.087048E+38  4.378518E+38  2.708530E+38
+ ION: continuous energy direct split closure =   0.000E+00
+ ION: continuous energy absorbed/escaped/lost =   4.039813E+38  3.047235E+38  0.000000E+00  (0 lost flights)
+     final solve in the written field: max |delta x_HII| =   1.0178E-02,  max |delta Te|/Te =   0.0000E+00
+                  vol |delta x_HII| =   8.9329E-04,  max H balance residual =   1.9997E-10
+ DUST: femit(20 K) =  1.3635E-02 erg/s/cm^2 (equilibrium mixture emission function ready)
+ ION: rates written to: live_rates.h5
+ DUST: IR spectrum written to: live_dustir.txt
+ DUST: IR/absorbed energy closure =   0.999 (1-2% from the 1-1000 um grid cut expected)
+ SH95: H I emissivities loaded from sh95_hi_caseB.txt (7 lines)
+ SH95: He II emissivities loaded from sh95_heii_caseB.txt (6 lines)
+ SH95: He I emissivities loaded from hei_porter_caseB.txt (8 lines)
+ LINE: line luminosities written to: live_lines.txt
+ LINE: leaf emissivities + state written to: live_emis.h5
+Total Execution Time         :    0.099 mins
+ >>> STOP  @ 2026/12/03 01:09:47

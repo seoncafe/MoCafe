@@ -251,7 +251,10 @@ contains
     allocate(arr(nleaf))
     status = 0
     call io_read_table_column(iofh, colnum, arr, status)
-    if (status /= 0) deallocate(arr)
+    if (status /= 0) then
+      write(6,'(2a)') 'generic_amr_read: cannot read present optional column ', trim(colname)
+      error stop 'generic_amr_read: unreadable optional column'
+    end if
   end subroutine try_read_optional_column
 
   logical function is_binary_amr_file(filename)

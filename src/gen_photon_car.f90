@@ -14,6 +14,7 @@ contains
                           sample_sed_wavelength_u, sample_ext_wavelength_u, &
                           sed_bin_of, sed_sext_at, sed_albedo_at, sed_hgg_at
   use sources_mod, only : use_sources, gen_source_photon, gen_source_photon_qmc
+  use mochii_source_mod, only : gen_mochii_photon, gen_mochii_photon_qmc
   use compose_mod, only : compose_ext, int_lum_frac, Lpacket_tot
   use qmc_mod,     only : qmc_uniforms, QMC_MAXDIM, QMC_NDIM_USED
   implicit none
@@ -88,6 +89,15 @@ contains
   !--- multi-source (Stage 6): pick a luminosity-weighted component and set
   !--- position/direction/wavelength from it, then run the common tail
   !--- (clump/amr birth cell, scan reset, direct peel-off).
+  if (len_trim(par%mochii_emis_file) > 0) then
+     if (use_qmc) then
+        call gen_mochii_photon_qmc(grid, photon, uq)
+     else
+        call gen_mochii_photon(grid, photon)
+     endif
+     goto 900
+  endif
+
   if (use_sources) then
      if (use_qmc) then
         call gen_source_photon_qmc(grid, photon, uq)

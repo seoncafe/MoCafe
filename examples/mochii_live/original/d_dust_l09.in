@@ -1,0 +1,62 @@
+&parameters
+ ! MoCHII G1 gate: Stromgren sphere.  Uniform nH = 100 cm^-3 sphere
+ ! (R = 4 pc), central blackbody source (4e4 K) with band photon rate
+ ! Q_H = 1e49 s^-1, case B, fixed Te = 1e4 K.
+ ! Analytic (sharp-edge): R_S = 3.153 pc; exact profile from the 1D
+ ! radial-marching reference in check_g1_stromgren.py.
+
+ par%no_photons    = 4.0e7
+ par%no_print      = 4.0e7
+ par%iseed         = 1234
+
+ par%grid_type     = 'amr'
+ par%amr_file      = 'amr_sphere_L6_nH100.fits'
+ par%data_dir      = '../../data'
+ par%atomic_dir    = '../../data/atomic'
+ par%dust_density_law = 'laursen09_live'
+ par%distance_unit = 'pc'
+
+ !--- ionizing band: L set so that Q_H = 1e49 s^-1 (mean E = 19.834 eV)
+ par%nnu_ion       = 32
+ par%eion_min      = 13.598
+ par%eion_max      = 100.0
+ par%tstar         = 4.0e4
+ par%luminosity    = 3.177837e38
+
+ !--- initial state: fully neutral
+ par%xHI_init      = 1.0e-3
+ par%xHeI_init     = 0.0
+ par%xHeII_init    = 1.0
+ par%abund_He      = 0.1
+
+ !--- G1 iteration (case B on-the-spot, fixed Te)
+ par%gas_niter     = 60
+ par%gas_tol       = 5.0e-3   ! above the He0-He+ Monte Carlo floor of the drift test (2.5-3.4e-3 at 4e7 packets; 2e-3 was never reached, 2026-09-27)
+ par%conv_crit     = 'vol'   ! drift test: under 'cell' the run always hit gas_niter (2026-09-27)
+ par%conv_drift_test = .true.
+ par%te_fixed      = 1.0e4
+ par%solve_te      = .false.   ! pinned: this input predates solve_te = .true. as the default
+ par%ion_relax     = 1.0
+ par%recombination_continuum = 'on_the_spot'
+
+ par%source_geometry = 'point'
+ par%file_format     = 'hdf5'
+ par%out_file        = 'd_dust_l09.h5'
+
+ !--- dust in the ionizing band (MW D03 EUV extinction)
+ par%ion_add_dust  = .true.
+ par%dust_emis_transport = .false.   ! pinned: recorded gate predates IR transport
+ par%ion_dust_kext = '../../data/kext_albedo_WD_MW_3.1_60_D03.all_2003'
+ par%cext_dust     = 4.868e-22
+ par%DGR           = 1.0
+ par%Z_global      = 0.0134
+ par%Z_ref         = 0.0134
+ par%f_ion_dust    = 0.01
+ par%launch_sequence = 'random'   ! pinned: this input predates launch_sequence = 'sobol' as the default
+ par%charge_exchange_heating = .false.   ! pinned: this input predates the default .true.
+ par%hei_metastable_coupling = .false.   ! pinned: this input predates the default .true.
+ par%twophoton_quenching = 'lumped_ne'   ! pinned: this input predates the default 'colliders'
+ par%hei_on_the_spot = .false.   ! pinned: this input predates the default .true.
+ par%heii_on_the_spot = .false.   ! pinned: this input predates the default .true.
+ par%helium_charge_exchange = .false.   ! pinned: this input predates the default .true. (2026-09-24)
+/

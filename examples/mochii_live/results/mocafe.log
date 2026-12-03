@@ -1,0 +1,43 @@
+# Physics output; MPI startup diagnostics are preserved in private calculation records.
+--- quasi-random launch (Owen-scrambled Sobol) ---
+qmc_seed                  : 12345
+MoCHII block h: wavelength [Angstrom] =   4.8627000000E+03, luminosity [erg/s] =   4.5583841659E+36
+MoCHII sibling _lines.txt h luminosity [erg/s] =   4.5583800000E+36, emissivity/text - 1 =   9.1389E-07
+Sibling text is a comparison only; matching run provenance is not established.
+
++++++ hbeta.in +++++
+ >>> START @ 2026/12/03 01:09:48
+Use_Master_Slave          : F
+Launch sequence           : sobol
+Dust Parameters(a, g)     :  0.6650 0.5561
+Dust Extinction per H     :    5.710E-22
+Total photons             :         262144
+ MoCHII original dust normalization:    1.0000000E+00
+ MoCHII dust assigned with static laursen09 for every source run.
+ Realized line optical depths (pole, homogeneous):    7.7456564E-03   7.7456564E-03
+ MoCHII final transport leaves: 4096
+ MoCHII coordinate center shift:    0.0000000E+00   0.0000000E+00   0.0000000E+00
+ MoCHII line extinction range (code length inverse):    0.0000000E+00   1.9364141E-03
+MoCHII total line luminosity [erg/s] =   4.55838416585873E+36
+ MoCHII luminosity-weighted emission center (input coordinates):   -1.1313819E-05  -1.1022694E-05  -6.0929857E-05
+ MoCHII axis dust optical depths: -x,+x,-y,+y,-z,+z
+ line wavelength:    7.74563E-03   7.74568E-03   7.74564E-03   7.74568E-03   7.74554E-03   7.74577E-03
+ 0.55 micron:        6.60325E-03   6.60328E-03   6.60325E-03   6.60328E-03   6.60317E-03   6.60337E-03
+ 912 Angstrom:       3.16401E-02   3.16403E-02   3.16401E-02   3.16403E-02   3.16397E-02   3.16407E-02
+ Maximum 912 Angstrom optical depth to ionized-region edge (six rays):    2.37306E-02
+---> Now starting simulation...  @    0.001 mins
+   2.62140E+04 photons calculated:    0.002 mins
+   5.24280E+04 photons calculated:    0.002 mins
+   7.86420E+04 photons calculated:    0.003 mins
+   1.04856E+05 photons calculated:    0.004 mins
+   1.31070E+05 photons calculated:    0.004 mins
+   1.57284E+05 photons calculated:    0.005 mins
+   1.83498E+05 photons calculated:    0.006 mins
+   2.09712E+05 photons calculated:    0.007 mins
+   2.35926E+05 photons calculated:    0.007 mins
+   2.62140E+05 photons calculated:    0.008 mins
+   2.62144E+05 photons calculated:    0.008 mins
+Now Gathering Results...
+Average Number of scattering :   1.0042E+00
+Total Excution Time          :    0.008 mins
+ >>> STOP  @ 2026/12/03 01:09:49
