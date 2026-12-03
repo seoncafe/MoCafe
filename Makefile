@@ -121,12 +121,16 @@ OBJS	= \
 
 OBJSB	= $(addprefix $(SRCDIR)/, $(OBJS))
 
+.PHONY: default main clean distclean cleanall
+
 default:clean
 	$(MAKE) main
 	$(MAKE) clean
 
-main:$(OBJSB) $(SRCDIR)/$(MAIN).o
-	$(FC) $(SRCDIR)/$(MAIN).o $(OBJSB) $(LDFLAGS) $(OMP_FLAGS) -o MoCafe.x
+main: MoCafe.x
+
+MoCafe.x: $(OBJSB) $(SRCDIR)/$(MAIN).o
+	$(FC) $(SRCDIR)/$(MAIN).o $(OBJSB) $(LDFLAGS) $(OMP_FLAGS) -o $@
 
 clean:
 	/bin/rm -f $(SRCDIR)/*.o $(SRCDIR)/*.mod *.o *.mod
@@ -134,5 +138,15 @@ clean:
 distclean: cleanall
 
 cleanall:
-	/bin/rm -f $(SRCDIR)/*.o $(SRCDIR)/*.mod *.o *.mod nebula.x
+	/bin/rm -f $(SRCDIR)/*.o $(SRCDIR)/*.mod $(SRCDIR)/deps.mk *.o *.mod MoCafe.x
 	/bin/rm -f *.fits.gz *.log
+
+# Module dependencies: every object depends on the objects of the modules it
+# USEs (so a changed interface, including params_type in define.f90, rebuilds
+# its users, and parallel builds compile modules in order).  They are
+# generated from the sources by fortran_deps.awk into src/deps.mk, which make
+# rebuilds whenever a source changes.
+DEPS	= $(SRCDIR)/deps.mk
+$(DEPS): $(wildcard $(SRCDIR)/*.f90) fortran_deps.awk
+	awk -v srcdir=$(SRCDIR) -f fortran_deps.awk $(wildcard $(SRCDIR)/*.f90) | sort > $@
+-include $(DEPS)

@@ -1,6 +1,6 @@
 # Illustris-TNG dust-scattering example (dust-only AMR)
 
-End-to-end demonstration of the TNG → MoCafe pipeline:
+End-to-end demonstration of converting a TNG cutout and running MoCafe on it:
 
 ```
 TNG gas cutout (HDF5, PartType0)

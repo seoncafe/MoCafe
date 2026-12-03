@@ -1026,7 +1026,7 @@ contains
     !    string_dtype).  Reading vlen into a Fortran character buffer via
     !    h5aread_f returns garbage on most Fortran/HDF5 bindings, so we
     !    treat vlen as unreadable here and let the caller treat the value
-    !    as missing.  External pipelines should write fixed-length strings
+    !    as missing.  External writers should write fixed-length strings
     !    (h5py: dtype=h5py.string_dtype(encoding='ascii', length=N) ).
     call h5aget_type_f(aid, atype, ierr)
     call h5tis_variable_str_f(atype, is_vlen, ierr)

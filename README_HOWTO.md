@@ -30,8 +30,10 @@ make DEBUG=1                        # checked/traceback flags
 ```
 
 The compiler is auto-selected `mpiifort → mpiifx → mpif90`.  The build always
-passes `-cpp -DMPI` and (default) `-DHDF5`.  When adding a `.f90` file, append
-it to `OBJSB` in the `Makefile` in dependency order.
+passes `-cpp -DMPI` and (default) `-DHDF5`.  Module dependencies are generated
+from the `use` statements (`fortran_deps.awk` writes `src/deps.mk`), so a
+parallel build (`make -j8 main`) works and a changed module rebuilds its
+users.  When adding a `.f90` file, add its `.o` to `OBJS` in the `Makefile`.
 
 ### Run
 
