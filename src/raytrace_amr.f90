@@ -10,8 +10,8 @@ module raytrace_amr_mod
 !
 ! Bound to the raytrace_to_tau / raytrace_to_edge procedure pointers for
 ! grid_type='amr'; scattering and peeling-off are SHARED with the Cartesian
-! dust path (dust scattering is leaf-independent).  See AMR_CLUMPS_PLAN.md
-! Part A.  All six faces of the box are open (read_input rejects
+! dust path (dust scattering is leaf-independent).  See
+! docs/MoCafe_amr.tex.  All six faces of the box are open (read_input rejects
 ! xy_periodic, xyz_symmetry and z_symmetry for AMR); a space-filling octree
 ! has no refinement gaps, so amr_next_leaf alone suffices for the walk.
 !---------------------------------------------------------------------------

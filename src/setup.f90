@@ -134,8 +134,9 @@ contains
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%rmax > 0 (sphere radius).'
         call MPI_FINALIZE(ierr);  stop 1
      endif
-     if (par%clump_radius <= 0.0_wp) then
-        if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%clump_radius > 0.'
+     if (par%clump_radius <= 0.0_wp .and. len_trim(par%clump_input_file) == 0) then
+        if (mpar%p_rank == 0) write(*,'(a)') &
+           'ERROR: a generated clump population requires par%clump_radius > 0.'
         call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%clump_input_file) == 0 .and. par%clump_N_clumps <= 0 .and. &
@@ -189,14 +190,8 @@ contains
            if (scan_g0 < 0.4_wp .or. scan_g0 > 0.5_wp) write(*,'(a)') &
               'Scan: note - Seon 2010 finds g0 = 0.4-0.5 most efficient for g = 0.0-0.9.'
         endif
-        if (par%use_tau_list) then
-           write(*,'(a,i0,a)')   'Scan: tau = ', scan_nt, ' optical-depth values (Jonsson 2006)'
-           write(*,'(a,f9.4)')   'Scan: reference taumax = ', scan_taumax_ref
-           write(*,'(a,10f8.3)') 'Scan: tau_list = ', scan_tlist(1:min(scan_nt,10))
-           write(*,'(a,10f8.3)') 'Scan: tau/tau0 = ', scan_s(1:min(scan_nt,10))
-           if (any(scan_s(1:scan_nt) < 0.5_wp) .or. any(scan_s(1:scan_nt) > 3.0_wp)) write(*,'(a)') &
-              'Scan: WARNING - some tau/taumax outside [0.5,3]; variance grows away from the reference (Jonsson Fig.1).'
-        endif
+        if (par%use_tau_list) write(*,'(a)') &
+           'Scan: tau list; its reference is the realized depth of the medium (printed after it is built).'
      endif
   endif
 
@@ -277,7 +272,8 @@ contains
      par%base_name = output_stem(trim(par%out_file))
      !--- par%file_format is authoritative. If par%out_file carries a different
      !    extension than par%file_format implies, replace the extension
-     !    (keeping the directory) and warn the user. This avoids the silent
+     !    (keeping the directory) and warn the user; a name without an
+     !    extension takes it silently. This avoids the silent
      !    mismatch where the main file would land in one format and derived
      !    files (Stokes, sightline, ...) in another, since the derived names
      !    always use par%file_format.
@@ -287,12 +283,12 @@ contains
        if (trim(par%out_file) /= trim(par%base_name)//expected_ext) then
           new_out_file = trim(par%base_name)//expected_ext
           call check_name_capacity('par%out_file', new_out_file, len(par%out_file))
-          if (mpar%p_rank == 0) then
+          !--- a name without an extension takes it silently
+          if (mpar%p_rank == 0 .and. trim(par%out_file) /= trim(par%base_name)) then
              write(*,'(a)')  '---'
              write(*,'(4a)') 'WARNING: par%out_file (', trim(par%out_file), &
                   ') does not match par%file_format = ', trim(par%file_format)
              write(*,'(2a)') '         Overriding par%out_file to: ', new_out_file
-             write(*,'(a)')  '         (set par%file_format explicitly to suppress this warning.)'
              write(*,'(a)')  '---'
           endif
           par%out_file = new_out_file

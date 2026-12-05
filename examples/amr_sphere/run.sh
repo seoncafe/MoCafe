@@ -1,5 +1,5 @@
 #!/bin/bash
-#--- AMR octree dust-sphere examples for MoCafe (AMR_CLUMPS_PLAN.md Part A).
+#--- AMR octree dust-sphere examples for MoCafe (docs/MoCafe_amr.tex).
 #
 #   smooth_ref    homogeneous dust sphere on the Cartesian grid (32^3) -- ref
 #   amr_uniform   uniform-density sphere on a uniform-level-5 octree (= 32^3);

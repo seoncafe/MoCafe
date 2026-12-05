@@ -266,6 +266,10 @@ reweighting (Jonsson eq. 31) produces every `tau_list` slice.  Composes with the
 Unlike `(a,g)`, the **direct** beam is `tau`-dependent (it gains a `tau` axis;
 `Direct0` stays 2-D).  Variance grows as `tau/taumax` departs from 1 — keep
 `tau_list` within ~2–3× of `par%taumax` and put `par%taumax` near the middle.
+The reference is the realized depth of the medium, set after it is built, in
+the measure of the input target (`taumax`, else `tauhomo`; `taumax` without a
+target).  It equals the target unless a direct clump opacity (`clump_tau0`,
+`clump_ndust`, `clump_nH`) takes precedence over it.
 Works with internal point/extended sources **and** external illumination
 (`external_{sph,cyl,rec}`) — the external direct beam is tau-aware.
 
@@ -281,17 +285,38 @@ memo: `docs/MoCafe_clump.pdf`; examples in `examples/clump_sphere/`.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `rmax` | -999 | Outer sphere radius (required) |
-| `clump_radius` | -1 | Clump radius (required) |
+| `clump_radius` | -1 | Clump radius (required for a generated population) |
 | `clump_f_cov` / `clump_f_vol` / `clump_N_clumps` | -1 | Clump count — specify exactly one |
 | `clump_tau0` | -1 | Dust optical depth of one clump, center → surface (`κ = tau0/clump_radius`) |
-| `clump_ndust` / `clump_nH` | -1 | Per-clump dust / H density (`κ = n·cext_dust·distance2cm`) |
-| `rmin` | 0.0 | Inner cavity radius |
-| `clump_fully_inside` | `.true.` | Require each clump entirely inside the shell |
+| `clump_ndust` / `clump_nH` | -1 | Dust / H density of each clump (`κ = n·cext_dust·distance2cm`) |
+| `rmin` | 0.0 | Inner cavity radius (with `clump_fully_inside = .false.` it bounds the centers only) |
+| `clump_fully_inside` | `.true.` | Require each clump entirely inside the shell; with `.false.` only the centers, and the chords are cut at `rmax` |
 | `cone_opening` | 0.0 | Biconical placement half-angle [deg] (0 → full sphere) |
-| `clump_input_file` | `''` | Load a clump population instead of generating one |
+| `clump_input_file` | `''` | Load a clump population instead of generating one (see below) |
 | `save_clump_info` | `.false.` | Write the generated clump table to `<base>_clumps.*` |
 
-If no per-clump opacity is given, `par%taumax` or `par%tauhomo` back-solves it.
+If no clump opacity is given, `par%taumax` or `par%tauhomo` sets it: the
+opacity of every clump is scaled by one factor so that the realized population
+meets the target.  In a clump medium `taumax` is the radial optical depth from
+the center to `rmax` averaged over all directions (computed exactly for each
+clump), not the depth along the single `+z` ray used by the Cartesian and AMR
+media.  `tauhomo` is the radial
+depth of the same dust spread uniformly over the shell.
+
+A loaded table (`clump_input_file`) fixes positions, radii and opacities;
+`taumax`/`tauhomo` still rescale its opacities.  The generation keys
+(`clump_radius`, `clump_N_clumps`, `clump_f_vol`, `clump_f_cov`, `clump_tau0`,
+`clump_ndust`, `clump_nH`, `cone_opening`, the radial profiles and their
+coefficients, `clump_profile_file`) stop the run when given with a table.  A table with
+overlapping clumps stops the run (touching clumps are accepted), and with
+`clump_fully_inside = .true.` so does a clump that crosses `rmax` or `rmin`
+(tangent clumps are accepted).
+
+Each walk through the clumps has a step limit far above any physical path
+(`4 N + 64` steps).  A walk that reaches it has met a geometry defect: the run
+stops and prints the start point, direction and distance of that walk; this
+does not happen in a valid run.  A table row needs finite coordinates, a radius
+> 0 and an opacity >= 0 (0 is a transparent clump).
 RSA placement is reliable for volume filling factor ≲ 0.35; MoCafe aborts with
 guidance if it cannot place the requested clumps.
 
@@ -367,7 +392,7 @@ with temperature).
 ## Converters and Tools (`python/AMR_grid/`)
 
 All converters are **dust only**: gas velocity and temperature are not read or
-written.  See `AMR_CONVERTERS_PLAN.md`.
+written.  See `docs/MoCafe_amr.tex`.
 
 ### Octree builder / validation grid
 

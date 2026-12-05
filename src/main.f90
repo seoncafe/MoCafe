@@ -9,6 +9,8 @@
   use sightline_tau_mod
   use output_sum
   use peelingoff_mod
+  use scan_mod,     only : scan_tau_reference_realized
+  use raytrace_clump_mod, only : clump_walk_report
   use utility
   use mpi
 
@@ -34,6 +36,7 @@
   case default
      call grid_create(grid)
   end select
+  call scan_tau_reference_realized()   ! tau scan without a target: realized reference
   call observer_create()
   if (par%sightline_tau) call make_sightline_tau(grid)
 
@@ -41,6 +44,8 @@
   call time_stamp(dtime)
   if (mpar%p_rank == 0) write(6,'(a,f8.3,a)') '---> Now starting simulation...  @ ', dtime/60.0_wp, ' mins'
   call run_simulation(grid)
+  if (trim(par%grid_type) == 'clump') call clump_walk_report()
+
 
   !--- Final Output
   if (mpar%p_rank == 0) write(6,'(a)') 'Now Gathering Results...'

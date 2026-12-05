@@ -114,6 +114,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -150,6 +151,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -186,6 +188,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -222,6 +225,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -258,6 +262,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -734,6 +739,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -770,6 +776,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -806,6 +813,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -842,6 +850,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -878,6 +887,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -1354,6 +1364,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -1390,6 +1401,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -1426,6 +1438,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -1715,6 +1728,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -1751,6 +1765,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -1787,6 +1802,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -2076,6 +2092,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -2112,6 +2129,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -2148,6 +2166,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -2435,6 +2454,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -2471,6 +2491,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)
@@ -2507,6 +2528,7 @@ contains
   num_windows = num_windows + 1
   if (num_windows > MAX_NUM_WINDOWS) then
      write(*,'(a)') 'ERROR: Please increase MAX_NUM_WINDOWS in memory_mod_mpi.f90'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   endif
   call MPI_WIN_ALLOCATE_SHARED(wsize, disp_unit, MPI_INFO_NULL, hostcomm, ptr, windows(num_windows), ierr)

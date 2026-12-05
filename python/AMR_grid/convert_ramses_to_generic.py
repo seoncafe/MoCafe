@@ -14,7 +14,7 @@ and writes the generic AMR file MoCafe reads with par%grid_type='amr'.
 DUST-ONLY: gas velocity and temperature are NOT read or written (the
 velocity/energy/pressure hydro variables are skipped).  This is the dust-only
 slim of LaRT's convert_ramses_to_generic.py; the Fortran-record reader and the
-AMR/hydro traversal are ported faithfully from it.  See AMR_CONVERTERS_PLAN.md.
+AMR/hydro traversal are ported faithfully from it.  See docs/MoCafe_amr.tex.
 
 Usage
 -----

@@ -14,7 +14,7 @@ ndust]  with header keywords  BOXLEN, ORIGINX/Y/Z, NLEAF, NAXIS2.
 Octant convention matches the Fortran octree (src/octree_mod.f90 / amr_build_tree):
 child center = parent center + (2*bit-1)*child_half, bit = ix + 2*iy + 4*iz.
 
-See AMR_CLUMPS_PLAN.md Part A and AMR_CONVERTERS_PLAN.md.
+See docs/MoCafe_amr.tex.
 """
 import numpy as np
 

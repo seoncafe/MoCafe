@@ -1,5 +1,6 @@
 module run_simulation_mod
   use define
+  use mathlib, only : one_minus_exp, minus_log_one_minus
   use grid_mod
   use photon_mod
   use random
@@ -77,13 +78,13 @@ contains
               if (photon%nscatt == 0) then
                  !--- Force photon to scatter at optical depth tau before edge of grid
                  call raytrace_to_edge(photon,grid,tau0)
-                 wgt1       = 1.0_wp - exp(-tau0)
+                 wgt1       = one_minus_exp(tau0)
                  photon%wgt = photon%wgt * wgt1
                  !--- tau0 = 0 & wgt1 = 0 occurs when photons are generated at
                  !--- locations where rho = 0 (e.g. external illumination through
                  !--- a void). Force the photon out of the grid in that case.
                  if (tau0 > 0.0_wp) then
-                    tau = -log(1.0_wp - rand_number()*wgt1)
+                    tau = minus_log_one_minus(rand_number()*wgt1)
                  else
                     tau = hugest
                  endif
@@ -97,6 +98,10 @@ contains
                  !--- tau scan (no-op when par%use_tau_list = .false.).
                  if (par%use_tau_list) scan_tau_step = tau
                  call scattering(photon,grid)
+                 !--- a weight that has underflowed to zero adds nothing to any image
+                 !--- or tally; ending it there is exact and stops the walk of a packet
+                 !--- through a medium so thick that it would scatter about tau^2 times
+                 if (photon%wgt <= 0.0_wp) photon%inside = .false.
               endif
            enddo
         enddo
@@ -136,11 +141,11 @@ contains
         if (photon%nscatt == 0) then
            !--- Force photon to scatter at optical depth tau before edge of grid
            call raytrace_to_edge(photon,grid,tau0)
-           wgt1       = 1.0_wp - exp(-tau0)
+           wgt1       = one_minus_exp(tau0)
            photon%wgt = photon%wgt * wgt1
            !--- tau0 = 0 protection (see run_master_slave for rationale).
            if (tau0 > 0.0_wp) then
-              tau = -log(1.0_wp - rand_number()*wgt1)
+              tau = minus_log_one_minus(rand_number()*wgt1)
            else
               tau = hugest
            endif
@@ -154,6 +159,10 @@ contains
            !--- tau scan (no-op when par%use_tau_list = .false.).
            if (par%use_tau_list) scan_tau_step = tau
            call scattering(photon,grid)
+           !--- a weight that has underflowed to zero adds nothing to any image
+           !--- or tally; ending it there is exact and stops the walk of a packet
+           !--- through a medium so thick that it would scatter about tau^2 times
+           if (photon%wgt <= 0.0_wp) photon%inside = .false.
         endif
      enddo
      !--- End of the main part of the simulation

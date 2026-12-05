@@ -12,7 +12,7 @@ density gradient, optionally matched to the local Voronoi cell size),
 and (5) writes the generic AMR file MoCafe reads with par%grid_type='amr'.
 
 DUST-ONLY: gas velocity and temperature are NOT read or written (only
-x,y,z,level,nH,metallicity [,xHI,ndust]).  See AMR_CONVERTERS_PLAN.md.
+x,y,z,level,nH,metallicity [,xHI,ndust]).  See docs/MoCafe_amr.tex.
 
 Usage
 -----

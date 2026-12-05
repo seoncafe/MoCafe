@@ -1,5 +1,5 @@
 #!/bin/bash
-#--- Clumpy-dust-medium examples for MoCafe (AMR_CLUMPS_PLAN.md Part B).
+#--- Clumpy-dust-medium examples for MoCafe (docs/MoCafe_clump.tex).
 #
 #   smooth_ref      homogeneous dust sphere (Cartesian grid) -- reference
 #   clump_giant     one centered clump filling the sphere (file-loaded);

@@ -9,7 +9,7 @@ module grid_mod_amr
 ! built (grid_create) only so the observer/output machinery runs unchanged --
 ! the transport uses amr_grid, not grid%rhokap.  Dust-only slim of LaRT's
 ! grid_mod_amr.f90 (no frequency grid, emissivity, velocity, or Voigt); see
-! AMR_CLUMPS_PLAN.md Part A.
+! docs/MoCafe_amr.tex.
 !
 ! The box is recentred on the origin (MoCafe convention: box centered at 0).
 !---------------------------------------------------------------------------
@@ -45,10 +45,12 @@ contains
      if (mpar%p_rank == 0) write(*,'(a)') &
         'ERROR: amr_type = ''ramses'' is not read directly; convert with '// &
         'python/AMR_grid/convert_ramses_to_generic.py first.'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   end if
   if (len_trim(par%amr_file) == 0) then
      if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: par%amr_file is empty (grid_type=amr).'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   end if
 
@@ -90,6 +92,7 @@ contains
            if (.not. have_ndust) then
               if (mpar%p_rank == 0) write(*,'(a)') &
                  'ERROR: dust_model=''from_file'' requires an ndust column.'
+              flush(6)
               call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
            end if
            rho = ndustarr(il) * par%cext_dust * par%distance2cm
@@ -98,6 +101,7 @@ contains
               if (mpar%p_rank == 0) write(*,'(a)') &
                  'ERROR: dust_model=''laursen09'' requires an xHI column '// &
                  '(T->xHI CIE is deferred with temperature).'
+              flush(6)
               call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
            end if
            if (have_Z) then

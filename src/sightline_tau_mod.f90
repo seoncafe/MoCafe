@@ -234,7 +234,11 @@ contains
   call io_put_keyword(file,'obsx',     obs%x,     'Observer X coordinate',status)
   call io_put_keyword(file,'obsy',     obs%y,     'Observer Y coordinate',status)
   call io_put_keyword(file,'obsz',     obs%z,     'Observer Z coordinate',status)
-  call io_put_keyword(file,'taumax',   par%taumax, 'tau_max (z-direction)', status)
+  if (trim(par%grid_type) == 'clump') then
+     call io_put_keyword(file,'taumax', par%taumax, 'tau_max: direction mean of radial tau (clump)', status)
+  else
+     call io_put_keyword(file,'taumax', par%taumax, 'tau_max (z-direction)', status)
+  endif
   call io_put_keyword(file,'tauhomo',  par%tauhomo,'tau_homo (z-direction)',status)
   call io_put_keyword(file,'lum',      par%luminosity,'luminosity',status)
   call io_put_keyword(file,'src_geom', trim(par%source_geometry),'source geometry',status)
