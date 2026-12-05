@@ -3,7 +3,8 @@ module external_radiation
   use define
   use random
   use mathlib
-  use octree_mod, only: amr_find_leaf
+  use clump_mod,  only : active_set_at_point
+  use octree_mod, only : amr_find_leaf
   use scan_mod, only : scan_nt, scan_s
 
   !--- external radiation distribution vs. cos(theta), theta = angle from z-axis.
@@ -584,6 +585,23 @@ subroutine external_illumination_rec(photon,grid)
    endif
 end subroutine external_illumination_rec
 !--------------------------------------------------
+!--- Cell of the clump or AMR medium that contains the photon position, for a
+!--- ray traced from a point other than the one where the packet was born
+!--- (the copied packet would carry the holder of the scattering point).
+subroutine locate_medium_cell(photon)
+  implicit none
+  type(photon_type), intent(inout) :: photon
+  integer(kind=int64) :: active(8)
+  integer :: n_active
+  if (trim(par%grid_type) == 'clump') then
+     photon%icell_clump = 0
+     call active_set_at_point(photon%x, photon%y, photon%z, active, n_active)
+     if (n_active > 0) photon%icell_clump = int(active(1))
+  else if (trim(par%grid_type) == 'amr') then
+     photon%icell_amr = amr_find_leaf(photon%x, photon%y, photon%z)
+  endif
+end subroutine locate_medium_cell
+!--------------------------------------------------
 !--- quasi-random variant of external_illumination_cyl.  Every rand_number()
 !--- of the original is replaced, one for one, by a supplied uniform from the
 !--- scrambled Sobol point; the sampled distributions are unchanged.
@@ -810,7 +828,7 @@ subroutine peeling_direct_external_sph1(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call locate_medium_cell(pobs)
        call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then
@@ -934,7 +952,7 @@ subroutine peeling_direct_external_sph2(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call locate_medium_cell(pobs)
        call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then
@@ -1025,7 +1043,7 @@ subroutine peeling_direct_external_rec1(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call locate_medium_cell(pobs)
        call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then
@@ -1120,7 +1138,7 @@ subroutine peeling_direct_external_cyl1(photon,grid)
     iy = floor(atan2(-ky,kz)*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
 
     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
-       if (par%grid_type=='amr') pobs%icell_amr=amr_find_leaf(pobs%x,pobs%y,pobs%z)
+       call locate_medium_cell(pobs)
        call raytrace_to_edge(pobs,grid,tau)
        wgt0 = 1.0_wp/r2 * pobs%wgt
        if (par%use_tau_list) then

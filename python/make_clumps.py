@@ -17,7 +17,7 @@ RHOKAP, RMAX, DISTUNIT, DIST_CM``.
 
 This is the dust-only slim of LaRT's ``make_clumps.x`` (the velocity /
 temperature / Voigt columns and keywords are dropped); see
-``AMR_CLUMPS_PLAN.md`` Part B / B4.
+``docs/MoCafe_clump.tex``.
 
 Examples
 --------
@@ -133,12 +133,13 @@ def write_clumps(fname, xyz, radius, rhokap, args, fmt):
     otherwise R_CLUMP / RHOKAP columns for each clump are written too."""
     n = xyz.shape[0]
     R, rmin = args.rmax, args.rmin
-    f_vol = float(np.sum(radius**3) / max(R**3 - rmin**3, 1e-30))
+    f_vol = float(np.sum(radius**3) / max((R - rmin) * (R**2 + R * rmin + rmin**2), 1e-30))
     f_cov = float(0.75 * np.sum(radius**2) /
                   max(R**2 + R * rmin + rmin**2, 1e-30))
-    const_tol = 1e-3
-    write_radius = radius.ptp() > const_tol * max(abs(radius.mean()), 1e-30)
-    write_rhokap = rhokap.ptp() > const_tol * max(abs(rhokap.mean()), 1e-30)
+    # a column unless every clump has the same value, so MoCafe reads back
+    # the population that was generated.
+    write_radius = bool(np.ptp(radius) > 0.0)
+    write_rhokap = bool(np.ptp(rhokap) > 0.0)
 
     keys = dict(
         N_CLUMPS=n, SPHERE_R=R, RMIN=rmin, CL_RAD=float(radius.max()),
@@ -149,15 +150,15 @@ def write_clumps(fname, xyz, radius, rhokap, args, fmt):
 
     if fmt == "fits":
         from astropy.io import fits
-        cols = [fits.Column(name="X", format="1E", array=xyz[:, 0].astype("f4")),
-                fits.Column(name="Y", format="1E", array=xyz[:, 1].astype("f4")),
-                fits.Column(name="Z", format="1E", array=xyz[:, 2].astype("f4"))]
+        cols = [fits.Column(name="X", format="1D", array=xyz[:, 0].astype("f8")),
+                fits.Column(name="Y", format="1D", array=xyz[:, 1].astype("f8")),
+                fits.Column(name="Z", format="1D", array=xyz[:, 2].astype("f8"))]
         if write_radius:
-            cols.append(fits.Column(name="R_CLUMP", format="1E",
-                                    array=radius.astype("f4")))
+            cols.append(fits.Column(name="R_CLUMP", format="1D",
+                                    array=radius.astype("f8")))
         if write_rhokap:
-            cols.append(fits.Column(name="RHOKAP", format="1E",
-                                    array=rhokap.astype("f4")))
+            cols.append(fits.Column(name="RHOKAP", format="1D",
+                                    array=rhokap.astype("f8")))
         tab = fits.BinTableHDU.from_columns(cols)
         for k, v in keys.items():
             tab.header[k] = v
@@ -168,13 +169,13 @@ def write_clumps(fname, xyz, radius, rhokap, args, fmt):
         # keywords as group attributes (matches MoCafe's HDF5 io facade).
         with h5py.File(fname, "w") as f:
             g = f.create_group("CLUMPS")
-            g.create_dataset("X", data=xyz[:, 0].astype("f4"))
-            g.create_dataset("Y", data=xyz[:, 1].astype("f4"))
-            g.create_dataset("Z", data=xyz[:, 2].astype("f4"))
+            g.create_dataset("X", data=xyz[:, 0].astype("f8"))
+            g.create_dataset("Y", data=xyz[:, 1].astype("f8"))
+            g.create_dataset("Z", data=xyz[:, 2].astype("f8"))
             if write_radius:
-                g.create_dataset("R_CLUMP", data=radius.astype("f4"))
+                g.create_dataset("R_CLUMP", data=radius.astype("f8"))
             if write_rhokap:
-                g.create_dataset("RHOKAP", data=rhokap.astype("f4"))
+                g.create_dataset("RHOKAP", data=rhokap.astype("f8"))
             for k, v in keys.items():
                 g.attrs[k] = v
     else:

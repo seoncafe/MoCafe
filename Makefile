@@ -84,11 +84,11 @@ ifeq ($(FCNAME), $(filter $(FCNAME), mpiifort mpiifx))
     endif
 else ifeq ($(FCNAME), mpif90)
     #--- GNU compilers
-    FFLAGS = -O3 -ffpe-summary=none $(FLAGS) $(EXTRAFLAG)
+    FFLAGS = -O3 -ffpe-summary=none $(FLAGS) $(EXTRAFLAG) $(Fextra)
     MODFLAG = -J$(SRCDIR) -I$(SRCDIR)
 else ifeq ($(UNAME), Darwin)
     FC      = mpif90
-    FFLAGS  = -O3 $(ext_FLAGS) $(FLAGS)
+    FFLAGS  = -O3 $(ext_FLAGS) $(FLAGS) $(Fextra)
     MODFLAG = -J$(SRCDIR) -I$(SRCDIR)
     LDFLAGS = $(extra) $(FFLAGS) -lcfitsio
 endif

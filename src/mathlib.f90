@@ -4,7 +4,7 @@ use, intrinsic :: iso_fortran_env, only: real32, real64, real128, int32, int64
 implicit none
 
 private
-public minloc1, gauleg, dot_product, cross_product, &
+public minloc1, gauleg, dot_product, cross_product, one_minus_exp, minus_log_one_minus, &
        locate, interp, interp_eq, &
        calc_Integral, calc_CDF, bin_integrals
 
@@ -19,6 +19,36 @@ interface cross_product
 end interface cross_product
 
 contains
+  !---------------------------------------------------------------
+  !--- 1 - exp(-x) for x >= 0 at full relative accuracy for small x
+  !--- (Kahan's form of expm1: (1 - u) x / (-ln u) with u = exp(-x)).
+  pure real(kind=wp) function one_minus_exp(x) result(f)
+  real(kind=wp), intent(in) :: x
+  real(kind=wp) :: u
+  u = exp(-x)
+  if (u == 1.0_wp) then
+     f = x
+  else if (x > 30.0_wp) then
+     f = 1.0_wp - u
+  else
+     f = (1.0_wp - u)*x/(-log(u))
+  endif
+  end function one_minus_exp
+
+  !---------------------------------------------------------------
+  !--- -ln(1 - x) for 0 <= x < 1 at full relative accuracy for small x
+  !--- (Kahan's form of log1p: -ln(u) x/(1 - u) with u = 1 - x).
+  pure real(kind=wp) function minus_log_one_minus(x) result(f)
+  real(kind=wp), intent(in) :: x
+  real(kind=wp) :: u
+  u = 1.0_wp - x
+  if (u == 1.0_wp) then
+     f = x
+  else
+     f = -log(u)*x/(1.0_wp - u)
+  endif
+  end function minus_log_one_minus
+
   subroutine gauleg(x1,x2,x,w)
   ! Taken from Numerical Recipes
   real(kind=wp), intent(in) :: x1,x2

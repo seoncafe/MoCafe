@@ -62,7 +62,8 @@ module sed_mod
 
   !--- unit-conversion constants for physical par%spectrum_type files.
   real(kind=wp), parameter :: c_um     = 2.99792458e14_wp  ! speed of light [um/s]
-  real(kind=wp), parameter :: hc_evum  = 1.23984193_wp     ! h*c [eV um]
+  !--- h*c [eV um] from the exact SI 2019 h, c and e.
+  real(kind=wp), parameter :: hc_evum  = 6.62607015e-34_wp*2.99792458e8_wp/1.602176634e-19_wp*1.0e6_wp
 
 contains
   !---------------------------------------------------------------

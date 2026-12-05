@@ -68,19 +68,17 @@ module qmc_mod
   integer(int64), save :: Vdir(NBITS, QMC_MAXDIM)
   integer(int64), save :: dkey(QMC_MAXDIM, NSTREAM)
   logical,        save :: qmc_ready = .false.
+  logical,        save :: vdir_ready = .false.
 
-  public :: qmc_setup, qmc_uniforms, qmc_uniforms_stream, qmc_uniforms_raw
+  public :: qmc_setup, qmc_uniforms, qmc_uniforms_stream, qmc_uniforms_raw, qmc_uniforms_keyed
 
 contains
 
   !=========================================================================
-  ! Precompute the direction numbers for dimensions 1..QMC_MAXDIM and the
-  ! Owen scramble seeds (one for each dimension) from the input seed.  Cheap; every rank
-  ! calls it once.
+  ! Sobol direction numbers V_d(k) for dimensions 1..QMC_MAXDIM.
   !=========================================================================
-  subroutine qmc_setup(seed)
+  subroutine sobol_direction_numbers()
     implicit none
-    integer, intent(in) :: seed
     !--- Joe & Kuo (2008) new-joe-kuo-6 table for the Sobol dimensions after
     !--- van der Corput (which is dimension 1 here).  sdeg = polynomial degree
     !--- s; apoly = the interior-coefficient bit pattern a; minit = the s
@@ -129,7 +127,18 @@ contains
           Vdir(k, d) = iand(v, MASK32)
        end do
     end do
+    vdir_ready = .true.
+  end subroutine sobol_direction_numbers
 
+  !=========================================================================
+  ! The direction numbers and the Owen scramble seeds (one for each dimension
+  ! and stream) from the input seed.  Cheap; every rank calls it once.
+  !=========================================================================
+  subroutine qmc_setup(seed)
+    implicit none
+    integer, intent(in) :: seed
+    integer :: d
+    call sobol_direction_numbers()
     !--- Owen scramble seeds for each dimension and stream, from (qmc_seed, dimension,
     !--- stream).  Stream 1 (stellar) keeps the base expression; stream 2
     !--- (dust-emission) adds a distinct 32-bit stream constant,
@@ -174,6 +183,27 @@ contains
        u(d) = (real(code, wp) + 0.5_wp) * TWO_M32
     end do
   end subroutine qmc_uniforms_stream
+
+  !=========================================================================
+  ! Scrambled uniforms of the point idx (0-based) of a net whose Owen keys are
+  ! derived from key0 alone (one key for each dimension), independent of the
+  ! launch streams: a reproducible point set for any object the caller labels
+  ! by key0 (the emergent-SED volume points of one clump).
+  !=========================================================================
+  subroutine qmc_uniforms_keyed(idx, key0, u)
+    implicit none
+    integer(int64), intent(in)  :: idx, key0
+    real(wp),       intent(out) :: u(:)
+    integer :: d
+    integer(int64) :: code, key
+    if (.not. vdir_ready) call sobol_direction_numbers()
+    do d = 1, size(u)
+       key  = hash32( iand( hash32(iand(key0, MASK32)) + int(d, int64) * int(z'9E3779B9', int64) &
+                     + int(z'C2B2AE35', int64), MASK32 ) )
+       code = owen_scramble( sobol_code(idx, d), key )
+       u(d) = (real(code, wp) + 0.5_wp) * TWO_M32
+    end do
+  end subroutine qmc_uniforms_keyed
 
   !=========================================================================
   ! Unscrambled uniforms (debug / cross-check against scipy).  Same mapping

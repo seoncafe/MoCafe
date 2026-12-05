@@ -180,14 +180,23 @@ contains
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%rmax > 0 (sphere radius).'
         call MPI_FINALIZE(ierr);  stop 1
      endif
-     if (par%clump_radius <= 0.0_wp) then
-        if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%clump_radius > 0.'
+     if (par%clump_radius <= 0.0_wp .and. len_trim(par%clump_input_file) == 0) then
+        if (mpar%p_rank == 0) write(*,'(a)') &
+           'ERROR: a generated clump population requires par%clump_radius > 0.'
         call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%clump_input_file) == 0 .and. par%clump_N_clumps <= 0 .and. &
          par%clump_f_vol <= 0.0_wp .and. par%clump_f_cov <= 0.0_wp) then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: clump medium requires one of clump_N_clumps / clump_f_vol / clump_f_cov (or clump_input_file).'
+        call MPI_FINALIZE(ierr);  stop 1
+     endif
+     !--- a thermal zone and the J tally divide by the whole volume of each
+     !--- clump, so a clump cut by rmax is not allowed there.
+     if (.not. par%clump_fully_inside .and. (par%use_dustemis .or. par%save_jlam)) then
+        if (mpar%p_rank == 0) write(*,'(a)') &
+           'ERROR: par%clump_fully_inside = .false. is not available with par%use_dustemis or '// &
+           'par%save_jlam (a clump cut by rmax has no whole volume for its dust zone).'
         call MPI_FINALIZE(ierr);  stop 1
      endif
   endif
@@ -325,18 +334,28 @@ contains
      call MPI_FINALIZE(ierr);  stop 1
   end select
 
+  !--- the all-sky map is a wavelength-resolved (SED) product: its peels are
+  !--- the SED ones, and without use_sed it would be written with no
+  !--- wavelength plane.
+  if (par%allsky .and. .not. par%use_sed) then
+     if (mpar%p_rank == 0) write(*,'(a)') &
+        'ERROR: par%allsky requires par%use_sed = .true. (the HEALPix map is written for each wavelength bin).'
+     call MPI_FINALIZE(ierr);  stop 1
+  endif
+
   !--- Stage 2: J_lambda tally restrictions.
   if (par%save_jlam) then
      if (.not. par%use_sed) then
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: par%save_jlam requires par%use_sed = .true.'
         call MPI_FINALIZE(ierr);  stop 1
      endif
-     if (.not. (trim(par%grid_type) == 'car' .or. trim(par%grid_type) == 'amr') .or. par%xy_periodic) then
+     if (par%xy_periodic) then
         if (mpar%p_rank == 0) write(*,'(a)') &
-           'ERROR: par%save_jlam supports the Cartesian and AMR grids only (no clump / xy_periodic).'
+           'ERROR: par%save_jlam is incompatible with xy_periodic.'
         call MPI_FINALIZE(ierr);  stop 1
      endif
   endif
+
 
   !--- Stage 3/4: dust thermal emission.
   if (par%use_dustemis) then
@@ -352,13 +371,13 @@ contains
            call MPI_FINALIZE(ierr);  stop 1
         endif
      case ('bw01')
-        !--- Bjorkman & Wood needs only the mixture opacity, which comes from
-        !--- the same place as the transport cross sections.  Its heat balance
-        !--- needs the dust column of each cell, which the clump medium does
-        !--- not carry (its cell opacity is zero; the clumps hold the dust).
-        if (trim(par%grid_type) == 'clump') then
+        !--- The B&W transport writes its own absorbed power and temperature
+        !--- (_bwdust); it has no J_lambda output, so the tally would be
+        !--- filled and never written.
+        if (par%save_jlam) then
            if (mpar%p_rank == 0) write(*,'(a)') &
-              'ERROR: dust_emission_method=''bw01'' supports the Cartesian and AMR grids only (no clump).'
+              'ERROR: par%save_jlam is not available with dust_emission_method=''bw01'' '// &
+              '(the J_lambda tally is written by the lucy method or by a run without dust emission).'
            call MPI_FINALIZE(ierr);  stop 1
         endif
      case default
@@ -379,6 +398,11 @@ contains
   endif
   !--- The thermal walk counts events since the packet entered its cell; a
   !--- periodic wrap can return it to the same cell index unnoticed.
+  if (trim(par%grid_type) == 'clump' .and. par%clump_sed_points < 1) then
+     if (mpar%p_rank == 0) write(*,'(a,i0)') 'ERROR: par%clump_sed_points must be >= 1; it is ', &
+        par%clump_sed_points
+     call MPI_FINALIZE(ierr);  stop 1
+  endif
   if (par%use_mrw .and. par%xy_periodic) then
      if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: par%use_mrw does not support par%xy_periodic.'
      call MPI_FINALIZE(ierr);  stop 1
@@ -424,14 +448,8 @@ contains
            if (scan_g0 < 0.4_wp .or. scan_g0 > 0.5_wp) write(*,'(a)') &
               'Scan: note - Seon 2010 finds g0 = 0.4-0.5 most efficient for g = 0.0-0.9.'
         endif
-        if (par%use_tau_list) then
-           write(*,'(a,i0,a)')   'Scan: tau = ', scan_nt, ' optical-depth values (Jonsson 2006)'
-           write(*,'(a,f9.4)')   'Scan: reference taumax = ', scan_taumax_ref
-           write(*,'(a,10f8.3)') 'Scan: tau_list = ', scan_tlist(1:min(scan_nt,10))
-           write(*,'(a,10f8.3)') 'Scan: tau/tau0 = ', scan_s(1:min(scan_nt,10))
-           if (any(scan_s(1:scan_nt) < 0.5_wp) .or. any(scan_s(1:scan_nt) > 3.0_wp)) write(*,'(a)') &
-              'Scan: WARNING - some tau/taumax outside [0.5,3]; variance grows away from the reference (Jonsson Fig.1).'
-        endif
+        if (par%use_tau_list) write(*,'(a)') &
+           'Scan: tau list; its reference is the realized depth of the medium (printed after it is built).'
      endif
   endif
 
@@ -453,7 +471,8 @@ contains
      endif
      !--- par%file_format is authoritative. If par%out_file carries a different
      !    extension than par%file_format implies, rewrite the extension
-     !    (preserving the directory prefix) and warn the user. This avoids the
+     !    (preserving the directory prefix) and warn the user; a name without
+     !    an extension takes it silently. This avoids the
      !    silent mismatch where the main file would land in one format and
      !    derived files (peeloff, sightline, ...) in another, since the
      !    derived names always use par%file_format.
@@ -476,12 +495,12 @@ contains
        if (trim(current_ext) /= trim(expected_ext)) then
           new_out_file = trim(par%base_name)//trim(expected_ext)
           call check_name_capacity('par%out_file', new_out_file, len(par%out_file))
-          if (mpar%p_rank == 0) then
+          !--- a name without an extension takes it silently
+          if (mpar%p_rank == 0 .and. trim(current_ext) /= '') then
              write(*,'(a)')  '---'
              write(*,'(4a)') 'WARNING: par%out_file (', trim(par%out_file), &
                   ') does not match par%file_format = ', trim(par%file_format)
              write(*,'(2a)') '         Overriding par%out_file to: ', trim(new_out_file)
-             write(*,'(a)')  '         (set par%file_format explicitly to suppress this warning.)'
              write(*,'(a)')  '---'
           endif
           par%out_file = new_out_file

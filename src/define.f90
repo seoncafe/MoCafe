@@ -39,16 +39,11 @@ public
 ! speed of light in km/s
   real(kind=wp), parameter :: speedc  = 2.99792458e5_wp
 
-! h_planck = Planck's constant in m^2 kg/s
-! massH    = Hydrogen mass in kg
-  real(kind=wp), parameter :: h_planck = 6.62607004e-34_wp
-  real(kind=wp), parameter :: massH    = 1.6737236e-27_wp
-  real(kind=wp), parameter :: g0       = h_planck/massH
-
-! distances
-  real(kind=wp), parameter :: pc2cm  = 3.0856776e18_wp
+! distances: au (IAU 2012 Resolution B2, exact) and pc = (648000/pi) au
+! (IAU 2015 Resolution B2).
+  real(kind=wp), parameter :: au2cm  = 1.495978707e13_wp
+  real(kind=wp), parameter :: pc2cm  = (648000.0_wp/pi) * au2cm
   real(kind=wp), parameter :: kpc2cm = pc2cm * 1e3_wp
-  real(kind=wp), parameter :: au2cm  = 1.4960e13_wp
   real(kind=wp), parameter :: ang2m  = 1.0e-10_wp
   real(kind=wp), parameter :: ang2km = 1.0e-13_wp
   real(kind=wp), parameter :: um2m   = 1.0e-6_wp
@@ -431,7 +426,7 @@ public
      logical          :: use_clump_medium = .false.
      logical          :: use_amr_grid     = .false.
      !--- AMR octree grid (dust only; velocity/temperature deferred).  See
-     !--- AMR_CLUMPS_PLAN.md Part A.  Leaf data are read from a generic AMR
+     !--- docs/MoCafe_amr.tex.  Leaf data are read from a generic AMR
      !--- file (FITS/HDF5/text) produced by the Python builders/converters;
      !--- amr_type='ramses' is rejected (convert to 'generic' first).  The
      !--- dust opacity of each leaf follows dust_density_law: 'global_dgr'
@@ -445,10 +440,11 @@ public
      real(kind=wp)      :: Z_ref      = 0.0134_wp
      real(kind=wp)      :: f_ion_dust = 0.01_wp
      !--- clumpy-medium parameters (dust only; velocity/temperature deferred).
-     !--- See AMR_CLUMPS_PLAN.md Part B and docs/MoCafe_clump.tex.  A sphere of
+     !--- See docs/MoCafe_clump.tex.  A sphere of
      !--- radius par%rmax holds N non-overlapping dust clumps of radius
      !--- clump_radius; the inter-clump medium is vacuum (par%rmin carves an
-     !--- inner cavity).  Clump count: one of clump_f_cov / clump_f_vol /
+     !--- inner cavity with clump_fully_inside, and bounds only the centers
+     !--- without it).  Clump count: one of clump_f_cov / clump_f_vol /
      !--- clump_N_clumps.  Dust opacity of each clump kappa_c: one of clump_tau0
      !--- (dimensionless, center->surface) / clump_ndust / clump_nH; otherwise
      !--- back-solved from the system target par%taumax or par%tauhomo.
@@ -474,6 +470,10 @@ public
      real(kind=wp) :: cone_opening    = 0.0_wp
      character(len=1024) :: clump_input_file = ''
      logical       :: save_clump_info = .false.
+     !--- volume points of each emitting clump for the emergent dust SED and
+     !--- image (a 3-D Owen-scrambled Sobol net keyed by the clump index and
+     !--- par%iseed); each point is traced to the observer with its full path.
+     integer       :: clump_sed_points = 64
      !--- output-related parameters
      logical       :: save_direc0   = .false.
      character(len=16)  :: output_normalization = 'luminosity'

@@ -37,6 +37,7 @@ contains
 
   if (par%rmax <= 0.0_wp) then
      if (mpar%p_rank == 0) write(*,*) 'ERROR: par%rmax must be > 0 for clump medium'
+     flush(6)
      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
   end if
 
@@ -72,12 +73,15 @@ contains
   if (mpar%h_rank == 0) grid%rhokap(:,:,:) = 0.0_wp
   call MPI_BARRIER(mpar%hostcomm, ierr)
 
-  !--- Realized system-level dust scalars from the clump population.
+  !--- Realized system-level dust scalars from the clump population
+  !--- (compute_clump_scalars: taumax is the direction mean of the radial
+  !--- depth from the center).
   call compute_clump_scalars(par%tauhomo, par%taumax)
 
   if (mpar%p_rank == 0) then
      write(*,'(a,es14.5)') ' Clump derived: tauhomo = ', par%tauhomo
-     write(*,'(a,es14.5)') ' Clump derived: taumax  = ', par%taumax
+     write(*,'(a,es14.5,a)') ' Clump derived: taumax  = ', par%taumax, &
+        '  (direction mean of the radial depth from the center)'
      write(*,'(a,f12.5)')  ' Clump grid: rmax     = ', par%rmax
      write(*,'(a,3i5)')    ' Clump grid: nx,ny,nz = ', grid%nx, grid%ny, grid%nz
   end if

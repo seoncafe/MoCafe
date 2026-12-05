@@ -18,6 +18,7 @@ module jtally_mod
 !--- end of the run.  Stage 2 scope: Cartesian grid, SED mode only.
   use define
   use reflection_mod, only: stored_cell,positive_cell,cell_images,input_shape,reflected_axis,stored_ijk
+  use mathlib,        only: one_minus_exp
   implicit none
   public
 
@@ -36,6 +37,7 @@ module jtally_mod
   real(kind=wp) :: jt_eabs = 0.0_wp  ! independent absorbed-energy counter: Sum Lpacket*wgt*(1-albedo)
 
 contains
+
   !---------------------------------------------------------------
   !--- analytic J tally in each cell of the (forced) first flight: contribution
   !--- wgt * Int exp(-tau_lambda) dl over the cell (exact expectation of the
@@ -47,15 +49,17 @@ contains
   integer,           intent(in)    :: cid            ! linear cell id
   real(kind=wp),     intent(in)    :: seg, rhokap
   real(kind=wp),     intent(inout) :: expo
-  real(kind=wp) :: alpha, expo_out, dep
+  real(kind=wp) :: alpha, dep
 
   integer :: ic
 
   alpha = rhokap * photon0%s_ext
   if (alpha*seg > 0.0_wp) then
-     expo_out = expo * exp(-alpha*seg)
-     dep      = photon0%wgt*photon0%Lpacket*(expo - expo_out)/alpha
-     expo     = expo_out
+     !--- the attenuated share expo (1 - exp(-alpha seg)), formed without the
+     !--- cancellation of a thin segment (alpha seg ~ 1e-6 for infrared
+     !--- packets in small cells or clumps).
+     dep      = photon0%wgt*photon0%Lpacket*expo*one_minus_exp(alpha*seg)/alpha
+     expo     = expo * exp(-alpha*seg)
   else
      dep      = photon0%wgt*photon0%Lpacket*expo*seg
   endif
@@ -81,6 +85,7 @@ contains
   end subroutine jt_step_cell
 
   !---------------------------------------------------------------
+
   subroutine jtally_setup(grid)
   use sed_mod,      only : sed_nlam
   use memory_mod,   only : create_mem
@@ -135,7 +140,7 @@ contains
   !--- tally (A) against the independent event counter (B).
   subroutine jtally_write(grid)
   use sed_mod,      only : sed_nlam, sed_wave, sed_dwave, sed_cext_ref
-  use cellinfo_mod, only : cell_rhokap, cell_volume, cell_center, car_ijk
+  use cellinfo_mod, only : cell_rhokap, cell_volume, cell_center, car_ijk, write_leaf_sizes
   use iofile_mod
   use utility,      only : get_base_name
   implicit none
@@ -145,10 +150,10 @@ contains
   real(kind=wp), allocatable :: jbol(:), jcube(:,:,:,:), jbolc(:,:,:), leafxyz(:,:)
   real(kind=wp) :: fac, eabs_A, eabs_B, rhk, cx, cy, cz
   integer :: status, il, ic, i, j, k, q(3)
-  logical :: is_amr
+  logical :: is_leaf
 
   if (mpar%p_rank /= 0 .or. .not. associated(jt_sum)) return
-  is_amr = trim(par%grid_type) == 'amr'
+  is_leaf = par%grid_type == 'amr' .or. par%grid_type == 'clump'
 
   !--- energy-conservation check (jt_sum carries Lpacket; A = tally, B = counter).
   eabs_A = 0.0_wp
@@ -180,10 +185,10 @@ contains
   call io_open_new(file, trim(filename), status)
   if (status /= 0) error stop 'Cannot create output file '//trim(filename)
 
-  if (is_amr) then
+  if (is_leaf) then
      !--- AMR: write the J_lambda(nlam,nleaf), J_bol, and leaf x,y,z.
      call io_append_image(file, jt_sum, status, bitpix=-64)
-     call io_put_keyword(file,'EXTNAME','J_lambda','J(lambda,leaf) mean intensity (AMR)',status)
+     call io_put_keyword(file,'EXTNAME','J_lambda','J(lambda,leaf) mean intensity',status)
      call io_put_keyword(file,'J_UNIT','luminosity/dist_cm^2/um/sr','J_lambda unit',status)
      call write_jlam_keys(file, sed_cext_ref, eabs_A, eabs_B)
      call io_append_image(file, jbol, status, bitpix=-64)
@@ -195,6 +200,7 @@ contains
      enddo
      call io_append_image(file, leafxyz, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','LeafXYZ','leaf center x,y,z (code units)',status)
+     call write_leaf_sizes(file,status)
      deallocate(leafxyz)
   else
      !--- Cartesian: reshape to the (nlam,nx,ny,nz) cube for backward-compatible output.
@@ -226,6 +232,7 @@ contains
   !---------------------------------------------------------------
   subroutine write_jlam_keys(file, cext_ref, eabs_A, eabs_B)
   use sed_mod,   only : sed_nlam
+  use cellinfo_mod, only: write_grid_units
   use iofile_mod
   implicit none
   type(io_file_type), intent(inout) :: file
@@ -236,9 +243,13 @@ contains
   call io_put_keyword(file,'SED_LREF', par%lambda_ref, 'reference wavelength [um]',     status)
   call io_put_keyword(file,'SED_CREF', cext_ref,       'C_ext/H at lambda_ref [cm^2/H]',status)
   call io_put_keyword(file,'TOT_LUM',  par%luminosity, 'total luminosity',              status)
-  call io_put_keyword(file,'DIST_CM',  par%distance2cm,'distance unit (cm)',            status)
+  call write_grid_units(file,status)
   call io_put_keyword(file,'nphotons', par%no_photons, 'number of photons',             status)
-  call io_put_keyword(file,'taumax',   par%taumax,     'tau_max at lambda_ref',         status)
+  if (trim(par%grid_type) == 'clump') then
+     call io_put_keyword(file,'taumax', par%taumax, 'tau_max: direction mean of radial tau (clump)', status)
+  else
+     call io_put_keyword(file,'taumax', par%taumax, 'tau_max at lambda_ref (+z ray from center)', status)
+  endif
   call io_put_keyword(file,'EABS_A',   eabs_A, 'absorbed L (pathlength tally)',         status)
   call io_put_keyword(file,'EABS_B',   eabs_B, 'absorbed L (event counter)',            status)
   end subroutine write_jlam_keys

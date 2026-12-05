@@ -20,6 +20,8 @@
   use bw_mod,       only : setup_bw, run_bw, bw_finalize, bw_Tmap, bw_write
   use allsky_mod,   only : setup_allsky, allsky_reduce, allsky_write, allsky_on
   use mrw_mod,      only : setup_mrw
+  use scan_mod,     only : scan_tau_reference_realized
+  use raytrace_clump_mod, only : clump_walk_report
   use utility
   use mpi
 
@@ -53,6 +55,7 @@
         call grid_create(grid)
      end select
   end if
+  call scan_tau_reference_realized()   ! tau scan without a target: realized reference
   call observer_create()
   if (par%sightline_tau) call make_sightline_tau(grid)
   use_bw = par%use_dustemis .and. trim(par%dust_emission_method) == 'bw01'
@@ -82,6 +85,7 @@
   else
      call run_simulation(grid)
   endif
+  if (trim(par%grid_type) == 'clump') call clump_walk_report()
 
   !--- Final Output
   if (mpar%p_rank == 0) write(6,'(a)') 'Now Gathering Results...'

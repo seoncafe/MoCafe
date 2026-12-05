@@ -381,7 +381,8 @@ Memory ≈ `nλ × ncell × 8` bytes per MPI rank.  Works on the **Cartesian gri
 and the AMR octree** (tally in each leaf); the whole dust-emission suite (SED
 mode, `J_λ`, Lucy, single-Teq, table, B&W, MRW) runs identically on both.
 On AMR the `_jlam`/`_dustsed`/`_bwdust` outputs are arrays indexed by leaf plus a
-`LeafXYZ` table of leaf centers.  Not supported on the clumpy medium.
+`LeafXYZ` table of leaf centers. Fully contained clumps use the same layout,
+with one entry for each clump.
 
 ### 3. Dust emission — Mode 1 (Lucy 1999 + SEDust)
 
@@ -398,7 +399,8 @@ On AMR the `_jlam`/`_dustsed`/`_bwdust` outputs are arrays indexed by leaf plus 
 | `dust_no_photons` | 1e6 | Dust-emission photons per iteration |
 | `dust_tol` | 1e-3 | Convergence on the total emitted luminosity |
 
-`'lucy'` requires `save_jlam`.  The emission spectrum in each cell comes from
+`'lucy'` requires `save_jlam`; `'bw01'` refuses it (B&W writes its absorbed
+power and temperature to `_bwdust` and has no `J_λ` output).  The emission spectrum in each cell comes from
 SEDust (equilibrium + stochastically heated grains + PAH features); the
 luminosity in each cell is set to the locally absorbed power, so energy is
 conserved exactly.  With `dust_niter > 1` the re-emitted photons are
@@ -486,14 +488,20 @@ Sources are sampled in proportion to their luminosity; `luminosity` becomes
 | `allsky_x/y/z` | 0 | Interior observer position (code units) |
 | `allsky_nside` | 64 | HEALPix resolution (power of 2); `npix = 12·nside²` |
 
-Writes `<base>_allsky`, a **HEALPix** `(npix, λ)` surface-brightness map (RING
-scheme, equal-area pixels) — the diffuse Galactic light and FIR cirrus as seen
-from inside the disk.  The file carries the standard HEALPix keywords
+Requires `use_sed = .true.`.  Writes `<base>_allsky`, a **HEALPix** `(npix, λ)`
+surface-brightness map (RING scheme, equal-area pixels) of the light peeled
+toward the interior observer: the scattered and direct starlight (the diffuse
+Galactic light) and, with `dust_emission_method = 'bw01'`, the dust
+reemission.  The Lucy method does not peel its dust-emission packets; its
+thermal image is the ordinary observer image of `_dustsed`.  With `allsky` on,
+every peel goes to the map and none to the tangent-plane images.  The file carries the standard HEALPix keywords
 (`PIXTYPE`, `ORDERING='RING'`, `NSIDE`, `NPIX`, `OMEGAPIX`) plus a `PixelDir`
 table of pixel-center unit vectors, so it reads directly with `healpy`
 (1-based RING here maps to 0-based `healpy` with no offset — pixel *j* is at
-array index *j*−1).  Works on **both the Cartesian grid and the AMR octree**
-(the event→observer optical depth uses the matching segment ray trace).  See
+array index *j*−1).  Works on **the Cartesian grid, the AMR octree and the
+clumpy medium** (the event→observer optical depth uses the matching segment
+walk); the observer may sit anywhere inside the domain (in the clumpy medium
+also inside a clump or between clumps) or outside it.  See
 `examples/milkyway/mw_allsky.in` and `examples/milkyway/plot_healpix.py`.
 
 ### 7. Modified Random Walk (high optical depth)
@@ -645,6 +653,10 @@ reweighting (Jonsson eq. 31) produces every `tau_list` slice.  Composes with the
 Unlike `(a,g)`, the **direct** beam is `tau`-dependent (it gains a `tau` axis;
 `Direct0` stays 2-D).  Variance grows as `tau/taumax` departs from 1 — keep
 `tau_list` within ~2–3× of `par%taumax` and put `par%taumax` near the middle.
+The reference is the realized depth of the medium, set after it is built, in
+the measure of the input target (`taumax`, else `tauhomo`; `taumax` without a
+target).  It equals the target unless a direct clump opacity (`clump_tau0`,
+`clump_ndust`, `clump_nH`) takes precedence over it.
 Works with internal point/extended sources **and** external illumination
 (`external_{sph,cyl,rec}`) — the external direct beam is tau-aware.
 
@@ -660,17 +672,67 @@ memo: `docs/MoCafe_clump.pdf`; examples in `examples/clump_sphere/`.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `rmax` | -999 | Outer sphere radius (required) |
-| `clump_radius` | -1 | Clump radius (required) |
+| `clump_radius` | -1 | Clump radius (required for a generated population) |
 | `clump_f_cov` / `clump_f_vol` / `clump_N_clumps` | -1 | Clump count — specify exactly one |
 | `clump_tau0` | -1 | Dust optical depth of one clump, center → surface (`κ = tau0/clump_radius`) |
 | `clump_ndust` / `clump_nH` | -1 | Dust / H density of each clump (`κ = n·cext_dust·distance2cm`) |
-| `rmin` | 0.0 | Inner cavity radius |
-| `clump_fully_inside` | `.true.` | Require each clump entirely inside the shell |
+| `rmin` | 0.0 | Inner cavity radius (with `clump_fully_inside = .false.` it bounds the centers only) |
+| `clump_fully_inside` | `.true.` | Require each clump entirely inside the shell; with `.false.` only the centers, and the chords are cut at `rmax` (not available with `use_dustemis` or `save_jlam`) |
 | `cone_opening` | 0.0 | Biconical placement half-angle [deg] (0 → full sphere) |
-| `clump_input_file` | `''` | Load a clump population instead of generating one |
+| `clump_input_file` | `''` | Load a clump population instead of generating one (see below) |
 | `save_clump_info` | `.false.` | Write the generated clump table to `<base>_clumps.*` |
+| `clump_sed_points` | 64 | Volume points of each emitting clump for the emergent dust SED and image (Lucy dust emission) |
 
-If no clump opacity is given, `par%taumax` or `par%tauhomo` back-solves it.
+If no clump opacity is given, `par%taumax` or `par%tauhomo` sets it: the
+opacity of every clump is scaled by one factor so that the realized population
+meets the target.  In a clump medium `taumax` is the radial optical depth from
+the center to `rmax` averaged over all directions (computed exactly for each
+clump), not the depth along the single `+z` ray used by the Cartesian and AMR
+media.  `tauhomo` is the radial
+depth of the same dust spread uniformly over the shell.
+
+A loaded table (`clump_input_file`) fixes positions, radii and opacities;
+`taumax`/`tauhomo` still rescale its opacities.  The generation keys
+(`clump_radius`, `clump_N_clumps`, `clump_f_vol`, `clump_f_cov`, `clump_tau0`,
+`clump_ndust`, `clump_nH`, `cone_opening`, the radial profiles and their
+coefficients, `clump_profile_file`) stop the run when given with a table.  A table with
+overlapping clumps stops the run (touching clumps are accepted), and with
+`clump_fully_inside = .true.` so does a clump that crosses `rmax` or `rmin`
+(tangent clumps are accepted).
+
+**Dust emission in clumps** (`use_sed`, `save_jlam`, `use_dustemis` with
+`dust_emission_method = 'lucy'`; `clump_fully_inside = .true.`): every clump
+is one dust zone with one radiation field `J_λ` (path-length tally over its
+chords), one absorbed power and one emission spectrum; the interclump medium
+is vacuum.  A clump thick to its heating radiation is warmer on its heated side
+than inside, which one zone does not resolve: the zone conserves the absorbed
+and emitted power of the clump, not its internal temperature structure.  The
+emergent dust SED and image trace `clump_sed_points` points uniform in each
+clump, each from its own position with its full path, so the self-absorption
+of the clump (the escape factor of a sphere) and a partial occultation by a
+foreground clump are resolved.  Measured error of the flux of one isolated
+clump against the escape factor of a uniform sphere, mean of 8 point sets:
+64 points 3e-5, 3e-4, 3e-3, 2e-2 for radius depths 0.1, 1, 3, 10; 4096 points
+1.3e-4 or better.  More points also resolve the image of a clump more
+finely.  `_jlam` and `_dustsed` list the
+clumps like AMR leaves (`J_lambda`, `Tdust`, `Ldust`, `LeafXYZ`).  BW01 writes the equilibrium temperature and absorbed power
+of each clump to `_bwdust`. Both the Lucy scattering MRW and the BW01 thermal
+MRW use the distance from the packet to the nearest clump surface,
+`r_c - |x - c|`, as the maximum diffusion radius. As in the other media, the
+thermal MRW step deposits less power than the resolved walk for non-grey dust
+in cold, thick regions (the diffusion law assumes the wavelength occupancy of
+an infinite medium); keep `mrw_gamma >= 30` there and compare with
+`use_mrw = .false.` on a reduced run.  In a 50–90 K astrodust clump test the
+thermal MRW deposited 55% of the absorbed power and the total was 5.6% lower
+than with resolved transport (standard error 2.3%).  The HEALPix all-sky map (`allsky`) works in the clump
+medium: each event-to-observer segment is walked through the clumps, so the
+interior observer may sit inside a clump, between clumps or outside the sphere.
+
+Each walk through the clumps has a step limit far above any physical path
+(`4 N + 64` steps).  A walk that reaches it has met a geometry defect: the run
+stops and prints the start point, direction and distance of that walk; this
+does not happen in a valid run.  A table row needs finite coordinates, a radius
+> 0 and an opacity >= 0 (0 is a transparent clump).
 RSA placement is reliable for volume filling factor ≲ 0.35; MoCafe aborts with
 guidance if it cannot place the requested clumps.
 
@@ -747,7 +809,8 @@ with temperature).
 ## Converters and Tools (`python/AMR_grid/`)
 
 All converters are **dust only**: gas velocity and temperature are not read or
-written.  See `AMR_CONVERTERS_PLAN.md`.
+written; the converters and the generic file format are described in
+`docs/MoCafe_amr.pdf`.
 
 ### Octree builder / validation grid
 

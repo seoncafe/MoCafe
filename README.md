@@ -18,7 +18,8 @@ The scattered-light image is in units of `(luminosity unit) cm^-2 sr^-1`.
     3-D density file).
   - `'clump'` — **clumpy dust**: N non-overlapping spherical dust clumps in a
     sphere (RSA placement, CSR/DDA ray-tracing), generated internally or loaded
-    from a file.
+    from a file. In SED mode, `save_jlam` writes the mean intensity in each
+    clump when `clump_fully_inside` is true.
   - `'amr'` — **adaptive octree** read from a generic AMR file, fed by RAMSES /
     Illustris-TNG converters.
 - **Single-run scans** (one Monte-Carlo run → many images):
@@ -51,17 +52,19 @@ The scattered-light image is in units of `(luminosity unit) cm^-2 sr^-1`.
     `sech²` disks with **log-spiral arms**; **Sersic** (alias-sampled) and
     boxy/bar bulges; a **HEALPix all-sky interior observer** (the Milky-Way
     case); a **Modified Random Walk** for high τ.
-  - Runs on **both the Cartesian grid and the AMR octree**.
+  - Runs on **the Cartesian grid, the AMR octree and the clumpy medium**
+    (each clump one dust zone).
   - See **[README_HOWTO.md](README_HOWTO.md#dust-thermal-emission-v200)** and
-    `MoCafe_v2.00_PLAN.md`.  Validated against the Camps et al. (2015) SHG
+    `docs/MoCafe_v2.00_UserGuide.pdf`.  Validated against the Camps et al. (2015) SHG
     dust-emission benchmark.
 - **Python analysis tools** (`python/`) — a format-agnostic reader (`mocafe_io`),
   plotters for SEDs, temperature/power maps, `J_λ`, and HEALPix all-sky maps, and
   `qmc_replicates.py` for replicate-scatter error estimates of quasi-random runs.
 
 The clumpy and AMR media carry **dust only** (no gas velocity, temperature, or
-Lyman-α radiative transfer).  The dust-emission modes run on the Cartesian grid
-and the AMR octree (not the clumpy medium).
+Lyman-α radiative transfer).  Lucy dust emission and Bjorkman & Wood (BW01) immediate reemission run on
+Cartesian grids, AMR octrees and fully contained clumps. Each clump is one dust
+zone. Radiation-field and temperature files record the diameter and reference extinction depth of each clump. Both methods support the modified random walk (MRW) in optically thick dust.
 
 ## References
 
@@ -93,4 +96,4 @@ Kwang-il Seon (KASI/UST)
 
 ---
 
-Last updated: 2026-12-03 20:47 KST
+Last updated: 2026-12-05 09:42 KST

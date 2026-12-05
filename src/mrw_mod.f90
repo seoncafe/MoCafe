@@ -9,7 +9,7 @@ module mrw_mod
 !--- into the J tally (Lucy energy estimator), and moves the photon to a random
 !--- point on the sphere with a fresh isotropic direction.
 !---
-!--- Cartesian and AMR grids; used in the Lucy energy passes (par%use_mrw).  The
+!--- Lucy energy passes support Cartesian grids, AMR leaves and spherical clumps. The
 !--- opacity is taken at the photon wavelength (rho*kappa*s_ext).  Anisotropic
 !--- scattering enters through the transport cross section (1-g)*sigma, the
 !--- diffusion-limit similarity relation (Ishimaru 1978; Min et al. 2009, eq. 16).
@@ -17,12 +17,18 @@ module mrw_mod
   use random,       only : rand_number
   use jtally_mod,   only : jt_on, jt_step_cell, jt_eabs
   use cellinfo_mod, only : cell_id_of_photon, cell_rhokap
+  use clump_mod, only: cl_x, cl_y, cl_z, cl_radius
+  use mathlib, only: one_minus_exp
   use octree_mod,   only : amr_grid, amr_find_leaf
   implicit none
   private
   public :: setup_mrw, mrw_try_step, mrw_on
   public :: mrw_wall_distance, mrw_first_passage_y, mrw_move_to_sphere, mrw_exit_density
 
+  public :: mrw_clump_surface, report_mrw_deposits
+  integer(int64) :: surface_corrections = 0 ! Count of clump exit positions corrected on this rank.
+  integer(int64) :: lucy_steps = 0          ! Count of accepted Lucy diffusion steps on this rank.
+  real(wp) :: lucy_mrw_abs = 0.0_wp        ! Absorbed power from those steps [erg/s].
   logical :: mrw_on = .false.
   real(kind=wp) :: mrw_gamma = 2.0_wp        ! trigger: R0*rho*kappa > gamma
   integer, parameter :: NCDF = 2000
@@ -79,7 +85,7 @@ contains
 
   !---------------------------------------------------------------
   !--- Radius R0 of the largest sphere centered on the photon that lies inside
-  !--- its current cell (distance to the nearest cell wall).  Cartesian and AMR.
+  !--- its current cell (distance to the nearest face or clump surface).
   real(kind=wp) function mrw_wall_distance(photon, grid, cid) result(R0)
   implicit none
   type(photon_type), intent(in) :: photon
@@ -87,6 +93,10 @@ contains
   integer,           intent(in) :: cid
   real(kind=wp) :: h
   integer :: icell
+  if (par%grid_type == 'clump') then
+     R0 = cl_radius(cid) - norm2([photon%x-cl_x(cid), photon%y-cl_y(cid), photon%z-cl_z(cid)])
+     return
+  endif
   if (trim(par%grid_type) == 'amr') then
      icell = amr_grid%icell_of_leaf(cid)
      h  = amr_grid%ch(icell)
@@ -154,6 +164,7 @@ contains
   photon%y = photon%y + R0*uy
   photon%z = photon%z + R0*uz
   if (present(normal_out)) normal_out = [ux, uy, uz]
+  if (par%grid_type == 'clump') call mrw_clump_surface(photon)
   if (trim(par%grid_type) == 'amr') then
      photon%icell_amr = amr_find_leaf(photon%x, photon%y, photon%z)
      if (photon%icell_amr <= 0) then;  photon%inside = .false.;  return;  endif
@@ -194,6 +205,67 @@ contains
   end subroutine mrw_move_to_sphere
 
   !---------------------------------------------------------------
+  ! Rounding can place a binary64 exit just outside its clump. Keep interior
+  ! and surface points unchanged. For radial excess 0 < delta <= eps, project
+  ! to the surface and count the correction. A larger excess stops the run.
+  subroutine mrw_clump_surface(photon)
+  use mpi, only: MPI_COMM_WORLD, MPI_ABORT
+  type(photon_type), intent(inout) :: photon
+  real(wp) :: center(3), pos(3), radius, eps
+  real(qp) :: offset(3), dist
+  integer :: ic, ierr, j
+  ic = photon%icell_clump
+  center = [cl_x(ic), cl_y(ic), cl_z(ic)]
+  radius = cl_radius(ic)
+  pos = [photon%x, photon%y, photon%z]
+  offset = real(pos,qp) - real(center,qp)
+  dist = norm2(offset)
+  if (dist <= real(radius,qp)) return
+  eps = 8.0_wp*spacing(norm2(center)+radius)
+  if (dist-real(radius,qp) > real(eps,qp)) then
+     write(*,'(a,i0,2(a,es24.16))') 'MRW exit outside clump ',ic,' delta=',real(dist-radius,wp),' limit=',eps
+     flush(6)
+     call MPI_ABORT(MPI_COMM_WORLD,1,ierr)
+     return
+  endif
+  pos = real(real(center,qp)+real(radius,qp)*offset/dist,wp)
+  if (norm2(real(pos,qp)-real(center,qp)) > real(radius,qp)) then
+     do j=1,3
+        if (pos(j)/=center(j)) pos(j)=nearest(pos(j),sign(1.0_wp,center(j)-pos(j)))
+     enddo
+  endif
+  photon%x=pos(1)
+  photon%y=pos(2)
+  photon%z=pos(3)
+  surface_corrections=surface_corrections+1_int64
+  end subroutine mrw_clump_surface
+
+  ! Global diagnostics for one Lucy energy pass or the complete BW transport.
+  subroutine report_mrw_deposits(bw_steps,bw_abs,total_corrections)
+  use mpi
+  integer(int64), optional, intent(in) :: bw_steps
+  integer(int64), optional, intent(out) :: total_corrections
+  real(wp), optional, intent(in) :: bw_abs
+  integer(int64) :: counts(2)
+  real(wp) :: power
+  integer :: ierr
+  counts = [lucy_steps,surface_corrections]
+  power = lucy_mrw_abs
+  if (present(bw_steps)) counts(1)=bw_steps
+  if (present(bw_abs)) power=bw_abs
+  call MPI_ALLREDUCE(MPI_IN_PLACE,counts,2,MPI_INTEGER8,MPI_SUM,MPI_COMM_WORLD,ierr)
+  call MPI_ALLREDUCE(MPI_IN_PLACE,power,1,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,ierr)
+  if (present(total_corrections)) total_corrections=counts(2)
+  if (mpar%p_rank==0) then
+     write(*,'(a,i0)') 'MRW_STEPS = ',counts(1)
+     write(*,'(a,i0)') 'MRW_CORR = ',counts(2)
+     write(*,'(a,es24.16)') 'MRW_ABS = ',power
+  endif
+  lucy_steps=0
+  lucy_mrw_abs=0.0_wp
+  surface_corrections=0
+  end subroutine report_mrw_deposits
+
   !--- Angular density per steradian of the outward exit direction drawn in
   !--- mrw_move_to_sphere: p(mu)/(2 pi) with p(mu) = mu (1 + 3 mu/2) for
   !--- mu > 0 (normalized on [0,1]) and zero inward.  A peel-off at the exit
@@ -242,16 +314,15 @@ contains
   !--- absorption-weighted path integral int_0^ct wgt*exp(-aabs*l) dl, and the
   !--- weight decays by exp(-aabs*ct) over the diffusion path.
   ct = -log(max(y, tinest)) * 3.0_wp*atr*(R0/pi)**2
-  if (aabs*ct > 1.0e-12_wp) then
-     jt_seg = (1.0_wp - exp(-aabs*ct))/aabs
-  else
-     jt_seg = ct
-  endif
+  jt_seg = ct
+  if (aabs > 0.0_wp) jt_seg = one_minus_exp(aabs*ct)/aabs
   if (jt_on) then
      call jt_step_cell(photon, cid, jt_seg)
-     !--- the event counter gets the energy the weight loses on the path.
-     jt_eabs = jt_eabs + photon%wgt*photon%Lpacket*(1.0_wp - exp(-aabs*ct))
+     ! The event counter receives the power removed from the packet along this path.
+     jt_eabs = jt_eabs + photon%wgt*photon%Lpacket*(aabs*jt_seg)
+     lucy_mrw_abs = lucy_mrw_abs + photon%wgt*photon%Lpacket*(aabs*jt_seg)
   endif
+  lucy_steps = lucy_steps + 1_int64
   photon%wgt = photon%wgt * exp(-aabs*ct)
 
   !--- move the photon to a random point on the sphere of radius R0 and give it

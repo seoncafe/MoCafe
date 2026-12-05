@@ -74,7 +74,7 @@ module bw_mod
                       sed_cext_at, sed_albedo_at, sed_sext_at, sed_hgg_at
   use mathlib, only : gauleg
   use spectrum_sampler_mod, only : sample_power_law_bin
-  use mrw_mod, only : mrw_on, mrw_wall_distance, mrw_first_passage_y, mrw_move_to_sphere
+  use mrw_mod, only : mrw_on, mrw_wall_distance, mrw_first_passage_y, mrw_move_to_sphere, report_mrw_deposits
   use peelingoff_mod, only : peeling_reemit_sed
   use allsky_mod, only : allsky_observer_distance
   implicit none
@@ -126,10 +126,13 @@ module bw_mod
   !--- not thick (gamma), 4 a transparent window exceeds MRW_EPS, 5 too few
   !--- expected absorptions; 6 steps whose drawn path exceeded MRW_DTMAX.
   integer(kind=int64) :: mrw_count(6) = 0
-  !--- rank-local absorbed power deposited by MRW steps [erg/s], in the units
-  !--- of cell_A; its share of sum(cell_A) measures how much of the heating
-  !--- carries the non-grey bias of the step.
-  real(kind=wp) :: mrw_dA_sum = 0.0_wp
+  integer(int64) :: bw_first_abs=0  ! Count of packets absorbed at least once.
+  integer(int64) :: bw_abs_events=0 ! Count of explicit absorption events, including reabsorptions.
+  integer(int64) :: bw_launched=0   ! Count of launched packets.
+  integer(int64) :: total_mrw_steps=0       ! Global count of accepted diffusion steps.
+  integer(int64) :: total_mrw_corrections=0 ! Global count of corrected clump exits.
+  real(wp) :: total_mrw_abs=0.0_wp          ! Global absorbed power from diffusion steps [erg/s].
+  real(kind=wp) :: mrw_dA_sum = 0.0_wp      ! Absorbed power from diffusion steps on this rank [erg/s].
 
   real(kind=wp), parameter :: hc2_cgs = 1.1910429723971884e-5_wp  ! 2 h c^2 [erg cm^2 / s]
   real(kind=wp), parameter :: hck_cgs = 1.4387768775039337_wp     ! h c / k_B [cm K]
@@ -433,14 +436,21 @@ contains
   !--- absorbed power is scaled by nproc to estimate the cell total (standard
   !--- MPI B&W approximation).
   subroutine bw_reemit(photon, grid)
+  use mpi, only: MPI_ABORT, MPI_COMM_WORLD
   use random, only : rand_number
   implicit none
   type(photon_type), intent(inout) :: photon
   type(grid_type),   intent(in)    :: grid
-  integer :: ic, ipc, it
+  integer :: ic, ipc, it, ierr
   real(kind=wp) :: N_H, cost, sint, phi
 
   ipc = cell_id_of_photon(photon, grid)
+  if (ipc <= 0) then
+     write(*,'(a,i0,a)') 'bw_reemit: absorption event with holder ', ipc, ' outside a dust zone'
+     flush(6)
+     call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
+     return
+  endif
   ic = stored_cell(ipc)
   cell_A(ic) = cell_A(ic) + photon%Lpacket
 
@@ -562,10 +572,22 @@ contains
   !--- (kept for a global temperature map; transport used the nproc-scaled
   !--- rank-local estimate.)  Here we ALLREDUCE the true total absorbed power.
   call MPI_ALLREDUCE(MPI_IN_PLACE, cell_A, ncell_tot, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
+  counts(1:3)=[bw_first_abs,bw_abs_events,bw_launched]
+  call MPI_ALLREDUCE(MPI_IN_PLACE,counts,3,MPI_INTEGER8,MPI_SUM,MPI_COMM_WORLD,ierr)
+  bw_first_abs=counts(1)
+  bw_abs_events=counts(2)
+  bw_launched=counts(3)
+  if (mpar%p_rank==0) then
+     write(*,'(a,i0)') 'BW_FIRST_ABS = ',counts(1)
+     write(*,'(a,i0)') 'BW_ABS_EVENTS = ',counts(2)
+  endif
+  call report_mrw_deposits(mrw_count(1), mrw_dA_sum, total_mrw_corrections)
   if (mrw_on) then
      counts = mrw_count
      call MPI_ALLREDUCE(MPI_IN_PLACE, counts, 6, MPI_INTEGER8, MPI_SUM, MPI_COMM_WORLD, ierr)
      call MPI_ALLREDUCE(mrw_dA_sum, dA_mrw, 1, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
+     total_mrw_steps=counts(1)
+     total_mrw_abs=dA_mrw
      A_tot = sum(cell_A)
      if (mpar%p_rank == 0) then
         write(*,'(a,i0)') 'thermal MRW steps taken: ', counts(1)
@@ -613,7 +635,7 @@ contains
   type(photon_type) :: photon
   integer(kind=int64) :: ip
   integer :: ierr, cell_last, cid, n_events, n_reemit
-  logical :: reemitted, walked
+  logical :: reemitted, walked, primary
   type(photon_type) :: pin
   real(kind=wp) :: tau, xi, cost, sint, phi, cosp, sinp, kx1, ky1, kz1, kr
   real(kind=wp) :: dtime
@@ -622,6 +644,8 @@ contains
      photon%id = ip
      call gen_photon(grid, photon)  ! sets position/dir/wavelength, Lpacket, direct peel
      !--- events in the current cell since the packet entered it (MRW validity).
+     bw_launched=bw_launched+1_int64
+     primary = .true.
      cell_last = -1;  n_events = 0;  n_reemit = 0
      do while (photon%inside)
         tau = -log(rand_number())
@@ -651,6 +675,9 @@ contains
         else
            !--- absorption + immediate reemission (new wavelength, isotropic dir);
            !--- the reemission peel follows below.
+           if (primary) bw_first_abs=bw_first_abs+1_int64
+           primary=.false.
+           bw_abs_events=bw_abs_events+1_int64
            call bw_reemit(photon, grid)
            reemitted = .true.
         endif
@@ -694,6 +721,7 @@ contains
   !---------------------------------------------------------------
   subroutine bw_write(grid)
   use iofile_mod
+  use cellinfo_mod, only: write_grid_units, write_leaf_sizes
   use utility, only : get_base_name
   implicit none
   type(grid_type), intent(in) :: grid
@@ -708,7 +736,7 @@ contains
   status = 0
   call io_open_new(file, trim(filename), status)
   if (status /= 0) error stop 'Cannot create output file '//trim(filename)
-  if (trim(par%grid_type) == 'amr') then
+  if (par%grid_type == 'amr' .or. par%grid_type == 'clump') then
      allocate(Tleaf(ncell_tot), Aleaf(ncell_tot), leafxyz(ncell_tot,3))
      do ic = 1, ncell_tot
         Tleaf(ic) = cell_T(ic);  Aleaf(ic) = cell_A(ic)
@@ -717,10 +745,6 @@ contains
      enddo
      call io_append_image(file, Tleaf, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Tdust','equilibrium dust temperature [K] per leaf (B&W 2001)',status)
-     call io_append_image(file, Aleaf, status, bitpix=-64)
-     call io_put_keyword(file,'EXTNAME','Labs','absorbed = emitted power of each leaf [erg/s]',status)
-     call io_append_image(file, leafxyz, status, bitpix=-64)
-     call io_put_keyword(file,'EXTNAME','LeafXYZ','leaf center x,y,z (code units)',status)
   else
      allocate(Tmap(nx,ny,nz), Amap(nx,ny,nz))
      do ic = 1, ncell_tot
@@ -734,11 +758,27 @@ contains
      enddo
      call io_append_image(file, Tmap, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Tdust','equilibrium dust temperature [K] (B&W 2001)',status)
+  endif
+  call write_grid_units(file,status)
+  call io_put_keyword(file,'BW_FIRST_ABS',bw_first_abs,'packets absorbed at least once',status)
+  call io_put_keyword(file,'BW_ABS_EVENTS',bw_abs_events,'explicit absorption events',status)
+  call io_put_keyword(file,'MRW_STEPS',total_mrw_steps,'accepted diffusion steps',status)
+  call io_put_keyword(file,'MRW_CORR',total_mrw_corrections,'corrected sphere exits',status)
+  call io_put_keyword(file,'MRW_ABS',total_mrw_abs,'diffusion absorption [erg/s]',status)
+  call io_put_keyword(file,'BW_LPKT',par%luminosity/real(par%nphotons,wp),'packet luminosity [erg/s]',status)
+  call io_put_keyword(file,'BW_NPKT',bw_launched,'launched packets',status)
+  if (allocated(Tleaf)) then
+     call io_append_image(file, Aleaf, status, bitpix=-64)
+     call io_put_keyword(file,'EXTNAME','Labs','absorbed = emitted power of each leaf [erg/s]',status)
+     call io_append_image(file, leafxyz, status, bitpix=-64)
+     call io_put_keyword(file,'EXTNAME','LeafXYZ','leaf center x,y,z (code units)',status)
+  else
      call io_append_image(file, Amap, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Labs','absorbed = emitted power of each cell [erg/s]',status)
   endif
   call io_put_keyword(file,'TOT_LUM', par%luminosity, 'input stellar luminosity',status)
   call io_put_keyword(file,'L_ABS',   sum(cell_A),    'sum of cell absorbed power (reabsorption counted)',status)
+  if (allocated(Tleaf)) call write_leaf_sizes(file,status)
   call io_close(file, status)
   write(*,'(2a)') 'B&W dust temperature/absorption written to: ', trim(filename)
   !--- reemitted power that is absorbed again counts again, so the ratio to

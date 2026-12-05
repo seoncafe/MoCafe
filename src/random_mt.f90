@@ -3096,8 +3096,8 @@ contains
   ! local variables
   ! Riemann Zeta function zeta(3) and Boltzmann Constant
   real(kind=4), parameter :: zeta3 = 1.202056903159594285399738161511449990764986292_8
-  real(kind=4), parameter :: kB = 1.3806488e-16_8 ! erg/K
-  real(kind=8), parameter :: hc = 6.6260755e-27_8 * 2.99792458e14_8
+  real(kind=4), parameter :: kB = 1.380649e-16_8 ! erg/K (SI 2019, exact)
+  real(kind=8), parameter :: hc = 6.62607015e-27_8 * 2.99792458e14_8
   real(kind=4) :: r1,r2,r3,r4,a,s
   integer :: m
 
@@ -3139,8 +3139,8 @@ contains
   ! local variables
   ! Riemann Zeta function zeta(3) and Boltzmann Constant
   real(kind=8), parameter :: zeta3 = 1.202056903159594285399738161511449990764986292_8
-  real(kind=8), parameter :: kB = 1.3806488e-16_8 ! erg/K
-  real(kind=8), parameter :: hc = 6.6260755e-27_8 * 2.99792458e14_8
+  real(kind=8), parameter :: kB = 1.380649e-16_8 ! erg/K (SI 2019, exact)
+  real(kind=8), parameter :: hc = 6.62607015e-27_8 * 2.99792458e14_8
   real(kind=8) :: r1,r2,r3,r4,a,s
   integer :: m
 
@@ -3182,8 +3182,8 @@ contains
   ! local variables
   ! Riemann Zeta function zeta(3) and Boltzmann Constant
   real(kind=4), parameter :: zeta4 = 1.0823232_8
-  real(kind=4), parameter :: kB = 1.3806488e-16_8 ! erg/K
-  real(kind=8), parameter :: hc = 6.6260755e-27_8 * 2.99792458e14_8
+  real(kind=4), parameter :: kB = 1.380649e-16_8 ! erg/K (SI 2019, exact)
+  real(kind=8), parameter :: hc = 6.62607015e-27_8 * 2.99792458e14_8
   real(kind=4) :: r1,r2,r3,r4,r5,a,s
   integer :: m
 
@@ -3226,8 +3226,8 @@ contains
   ! local variables
   ! Riemann Zeta function zeta(3) and Boltzmann Constant
   real(kind=8), parameter :: zeta4 = 1.0823232_8
-  real(kind=8), parameter :: kB = 1.3806488e-16_8 ! erg/K
-  real(kind=8), parameter :: hc = 6.6260755e-27_8 * 2.99792458e14_8
+  real(kind=8), parameter :: kB = 1.380649e-16_8 ! erg/K (SI 2019, exact)
+  real(kind=8), parameter :: hc = 6.62607015e-27_8 * 2.99792458e14_8
   real(kind=8) :: r1,r2,r3,r4,r5,a,s
   integer :: m
 

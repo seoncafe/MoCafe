@@ -26,6 +26,10 @@ module scan_mod
   implicit none
   public
 
+  !--- .true. while a tau scan waits for the realized reference depth;
+  !--- scan_tau_use_homo: the reference measure is tauhomo (else taumax)
+  logical :: scan_tau_pending = .false.
+  logical :: scan_tau_use_homo = .false.
   !--- scan grids (filled by scan_setup)
   integer       :: scan_na = 0
   integer       :: scan_ng = 0
@@ -36,13 +40,15 @@ module scan_mod
   !--- polychromatic optical-depth (tau) scan grids (Jonsson 2006, eqs. 29-32)
   integer       :: scan_nt = 0
   real(kind=wp) :: scan_taumax_ref = 0.0_wp        ! simulated reference taumax (s = 1)
-  real(kind=wp) :: scan_tlist(MAX_SCAN) = 0.0_wp   ! target taumax values
-  real(kind=wp) :: scan_s(MAX_SCAN)     = 1.0_wp   ! s_t = tlist / taumax_ref
+  !--- tau axis: the MAX_SCAN input depths plus one slot for the inserted
+  !--- reference slice
+  real(kind=wp) :: scan_tlist(MAX_SCAN+1) = 0.0_wp   ! target taumax values
+  real(kind=wp) :: scan_s(MAX_SCAN+1)     = 1.0_wp   ! s_t = tlist / taumax_ref
 
   !--- accumulators for each photon (reset at each photon birth)
   real(kind=wp) :: scan_Aalb(MAX_SCAN) = 1.0_wp
   real(kind=wp) :: scan_Wg(MAX_SCAN)   = 1.0_wp
-  real(kind=wp) :: scan_Wtau(MAX_SCAN) = 1.0_wp
+  real(kind=wp) :: scan_Wtau(MAX_SCAN+1) = 1.0_wp
 
   !--- carrier for each segment: the free-path optical depth tau_k just drawn for the
   !--- segment leading to the current scattering (set by run_simulation, read by
@@ -64,8 +70,6 @@ contains
   subroutine scan_setup()
     implicit none
     integer :: i
-    logical :: have_ref
-    real(kind=wp), parameter :: stol = 1.0e-6_wp
     real(kind=wp) :: tau_ref
 
     scan_g0 = par%hgg
@@ -111,36 +115,15 @@ contains
        scan_ng = 1; scan_glist(1) = par%hgg
     endif
 
-    !--- polychromatic optical-depth (tau) list (target taumax values)
+    !--- polychromatic optical-depth (tau) list.  The measure follows the
+    !--- normalization choice of the input (taumax, else tauhomo, else the
+    !--- realized taumax); its value is the realized depth of the medium
+    !--- actually transported (a direct clump opacity overrides a target),
+    !--- known only after the medium is built: scan_tau_reference_realized
+    !--- (called by main after the grid) fills the list and the scalings.
     if (par%use_tau_list) then
-       scan_taumax_ref = tau_ref
-       scan_nt = count(is_finite(par%tau_list))
-       if (scan_nt > 0) then
-          scan_tlist(1:scan_nt) = pack(par%tau_list, is_finite(par%tau_list))
-       else
-          !--- default: sqrt(2)-spaced tau/taumax in [0.5, 2] about the reference
-          scan_nt = 5
-          scan_tlist(1) = 0.5_wp       * scan_taumax_ref
-          scan_tlist(2) = sqrt(0.5_wp) * scan_taumax_ref
-          scan_tlist(3) = 1.0_wp       * scan_taumax_ref
-          scan_tlist(4) = sqrt(2.0_wp) * scan_taumax_ref
-          scan_tlist(5) = 2.0_wp       * scan_taumax_ref
-       endif
-       !--- auto-insert the reference (s = 1) slice if absent (bit-identical to a
-       !--- single run; physically the simulated medium).
-       have_ref = .false.
-       do i = 1, scan_nt
-          if (abs(scan_tlist(i) - scan_taumax_ref) <= stol*max(scan_taumax_ref, 1.0_wp)) have_ref = .true.
-       enddo
-       if (.not. have_ref .and. scan_nt < MAX_SCAN) then
-          scan_nt = scan_nt + 1
-          scan_tlist(scan_nt) = scan_taumax_ref
-       endif
-       if (scan_taumax_ref > 0.0_wp) then
-          scan_s(1:scan_nt) = scan_tlist(1:scan_nt) / scan_taumax_ref
-       else
-          scan_s(1:scan_nt) = 1.0_wp
-       endif
+       scan_tau_pending = .true.
+       scan_tau_use_homo = .not. (par%taumax > 0.0_wp) .and. par%tauhomo > 0.0_wp
     else
        scan_nt         = 1
        scan_taumax_ref = tau_ref
@@ -148,6 +131,75 @@ contains
        scan_s(1)       = 1.0_wp
     endif
   end subroutine scan_setup
+
+  !---------------------------------------------------------------------------
+  !--- the tau list, the reference slice and the scalings s = tau/tau_ref
+  !--- for the reference depth tau_ref > 0
+  subroutine scan_tau_lists(tau_ref)
+    implicit none
+    real(kind=wp), intent(in) :: tau_ref
+    logical :: have_ref
+    scan_taumax_ref = tau_ref
+    scan_nt = count(is_finite(par%tau_list))
+    if (scan_nt > 0) then
+       scan_tlist(1:scan_nt) = pack(par%tau_list, is_finite(par%tau_list))
+    else
+       !--- default: sqrt(2)-spaced tau/taumax in [0.5, 2] about the reference
+       scan_nt = 5
+       scan_tlist(1) = 0.5_wp       * scan_taumax_ref
+       scan_tlist(2) = sqrt(0.5_wp) * scan_taumax_ref
+       scan_tlist(3) = 1.0_wp       * scan_taumax_ref
+       scan_tlist(4) = sqrt(2.0_wp) * scan_taumax_ref
+       scan_tlist(5) = 2.0_wp       * scan_taumax_ref
+    endif
+    !--- every requested depth keeps its own label and scaling; an entry equal
+    !--- to the reference (in binary64) is the reference slice (scaling 1 by
+    !--- construction), else the reference is appended in the slot reserved
+    !--- beyond the input capacity (bit-identical to a single run; physically
+    !--- the simulated medium).
+    scan_s(1:scan_nt) = scan_tlist(1:scan_nt) / scan_taumax_ref
+    have_ref = any(scan_tlist(1:scan_nt) == scan_taumax_ref)
+    if (.not. have_ref) then
+       scan_nt = scan_nt + 1
+       scan_tlist(scan_nt) = scan_taumax_ref
+       scan_s(scan_nt)     = 1.0_wp
+    endif
+  end subroutine scan_tau_lists
+
+  !---------------------------------------------------------------------------
+  !--- after the grid is built: the tau scan takes the realized depth of the
+  !--- medium in the measure of the input (par%taumax or par%tauhomo, which
+  !--- every grid builder sets to the realized values) as its reference.  A
+  !--- medium with no depth stops.
+  subroutine scan_tau_reference_realized()
+    use mpi
+    implicit none
+    integer :: ierr
+    real(kind=wp) :: tau_ref
+    if (.not. (par%use_tau_list .and. scan_tau_pending)) return
+    if (scan_tau_use_homo) then
+       tau_ref = par%tauhomo
+    else
+       tau_ref = par%taumax
+    endif
+    if (.not. (tau_ref > 0.0_wp)) then
+       if (mpar%p_rank == 0) write(*,'(a)') &
+          'ERROR: par%use_tau_list needs a medium with a positive optical depth (realized reference is 0).'
+       flush(6)
+       call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
+    endif
+    call scan_tau_lists(tau_ref)
+    scan_tau_pending = .false.
+    if (mpar%p_rank == 0) then
+       write(*,'(a,i0,a)')   'Scan: tau = ', scan_nt, ' optical-depth values (Jonsson 2006)'
+       write(*,'(3a,es12.5,a)') 'Scan: reference ', merge('tauhomo', 'taumax ', scan_tau_use_homo), &
+          ' = ', scan_taumax_ref, ' (realized depth of the medium)'
+       write(*,'(a,10f8.3)') 'Scan: tau_list = ', scan_tlist(1:min(scan_nt,10))
+       write(*,'(a,10f8.3)') 'Scan: tau/tau0 = ', scan_s(1:min(scan_nt,10))
+       if (any(scan_s(1:scan_nt) < 0.5_wp) .or. any(scan_s(1:scan_nt) > 3.0_wp)) write(*,'(a)') &
+          'Scan: WARNING - some tau/taumax outside [0.5,3]; variance grows away from the reference (Jonsson Fig.1).'
+    endif
+  end subroutine scan_tau_reference_realized
 
   !---------------------------------------------------------------------------
   subroutine scan_reset_photon()

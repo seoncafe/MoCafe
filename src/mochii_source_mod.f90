@@ -26,6 +26,7 @@ contains
     character(*), intent(in) :: message
     integer :: ierr
     write(*,'(a,i0,2a)') 'MoCHII source error on rank ',mpar%p_rank,': ',trim(message)
+    flush(6)
     call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
     error stop 'MoCHII source input rejected'
   end subroutine

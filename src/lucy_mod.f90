@@ -10,13 +10,14 @@ module lucy_mod
 !--- After convergence jt_sum holds the total (stellar + dust) J_lambda; the
 !--- caller then runs the normal imaging pass (peel on) and writes the dust SED.
   use define
+  use mathlib, only : one_minus_exp, minus_log_one_minus
   use photon_mod,   only : gen_photon
   use dustemis_mod, only : gen_dust_photon, gen_dust_photon_qmc, compute_dustemis, &
                            Labs_total, dustemis_ready
   use qmc_mod,      only : qmc_uniforms_stream, QMC_STREAM_DUSTEMIS
   use jtally_mod,   only : jt_on, jt_first, jt_sum, jt_abs, jt_eabs, jtally_reduce
   use peelingoff_mod, only : peel_enabled
-  use mrw_mod,      only : mrw_on, mrw_try_step
+  use mrw_mod,      only : mrw_on, mrw_try_step, report_mrw_deposits
   use random,       only : rand_number
   use mpi
   implicit none
@@ -53,6 +54,7 @@ contains
      call gen_photon(grid, photon)    ! Lpacket = luminosity/nphotons
      call transport(photon, grid)
   enddo
+  if (mrw_on) call report_mrw_deposits()
   call jtally_reduce()                     ! jt_sum, jt_eabs now full (all ranks)
   allocate(jt_star(size(jt_sum,1), size(jt_sum,2)), jt_abs_star(size(jt_abs)))
   jt_star     = jt_sum
@@ -81,6 +83,7 @@ contains
         photon%id = ip
         call transport(photon, grid)
      enddo
+     if (mrw_on) call report_mrw_deposits()
      call jtally_reduce()                  ! jt_sum = full dust J, jt_eabs = full dust absorbed
 
      !--- total field = stellar + dust; recompute emission.
@@ -126,7 +129,10 @@ contains
   nstep = 0
   do while (photon%inside)
      nstep = nstep + 1
-     if (nstep > NSTEP_MAX) exit          ! safety cap against pathological walks
+     !--- failure detector against pathological histories (no packet of a
+     !--- valid run reaches it, since Russian roulette ends low weights):
+     !--- report the packet and stop the run, for every medium
+     if (nstep > NSTEP_MAX) call transport_step_limit_stop(photon, NSTEP_MAX)
      !--- Modified Random Walk: in a very optically thick cell take one big
      !--- diffusion step instead of the normal free path (deposits into the J
      !--- tally and moves the photon to the inscribed-sphere surface).
@@ -145,10 +151,10 @@ contains
         call raytrace_to_edge(photon, grid, tau0)
         jt_first = .false.
         tau0       = tau0 * photon%s_ext
-        wgt1       = 1.0_wp - exp(-tau0)
+        wgt1       = one_minus_exp(tau0)
         photon%wgt = photon%wgt * wgt1
         if (tau0 > 0.0_wp) then
-           tau = -log(1.0_wp - rand_number()*wgt1)
+           tau = minus_log_one_minus(rand_number()*wgt1)
         else
            tau = hugest
         endif
@@ -174,5 +180,23 @@ contains
      endif
   enddo
   end subroutine transport
+
+  !---------------------------------------------------------------------------
+  ! A packet that reached the event limit of transport: report it and stop
+  ! the run.
+  !---------------------------------------------------------------------------
+  subroutine transport_step_limit_stop(photon, nmax)
+  type(photon_type),   intent(in) :: photon
+  integer(kind=int64), intent(in) :: nmax
+  integer :: ierr
+  write(*,'(a,i0,a,i0,a)') 'ERROR (rank ', mpar%p_rank, '): a Lucy packet reached ', nmax, &
+     ' transport steps'
+  write(*,'(a,i0,a,i0,a,es24.16)') '  packet id ', photon%id, '   scatterings ', photon%nscatt, &
+     '   weight ', photon%wgt
+  write(*,'(a,3es24.16)') '  position  : ', photon%x, photon%y, photon%z
+  write(*,'(a,3es24.16)') '  direction : ', photon%kx, photon%ky, photon%kz
+  flush(6)
+  call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
+  end subroutine transport_step_limit_stop
 
 end module lucy_mod

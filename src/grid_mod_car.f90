@@ -228,8 +228,9 @@ contains
   endif
   !call MPI_BCAST(par%taumax, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
 
-  !--- print out important parameters.
-  if (mpar%p_rank == 0) then
+  !--- print out important parameters (not for the placeholder box grid of
+  !--- the clump and AMR media, whose depths their own setup prints).
+  if (mpar%p_rank == 0 .and. trim(par%grid_type) /= 'clump' .and. trim(par%grid_type) /= 'amr') then
      write(6,'(a,es16.3)') 'tau_equat (dust) : ',taueq
      write(6,'(a,es16.3)') 'tau_pole  (dust) : ',taupole
      write(6,'(a,es16.3)') 'tau_homo  (dust) : ',par%tauhomo

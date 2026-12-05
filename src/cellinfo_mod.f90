@@ -8,15 +8,54 @@ module cellinfo_mod
 !--- center are returned per cell; the photon's current cell id is derived from
 !--- its Cartesian indices ('car') or its leaf index ('amr').
   use define
+  use clump_mod, only: N_clumps, cl_radius, cl_x, cl_y, cl_z, cl_rhokap
   use octree_mod, only : amr_grid
   implicit none
-  public
+  private
+  public :: ncell_total, cell_id_of_photon, cell_rhokap, cell_volume, cell_center, &
+            cell_random_position, cell_random_position_u, cell_center_photon, car_ijk
+
+  public :: write_grid_units, write_leaf_sizes
 
 contains
+  subroutine write_grid_units(file, status)
+  use iofile_mod, only: io_file_type, io_put_keyword
+  type(io_file_type), intent(inout) :: file
+  integer, intent(inout) :: status
+  call io_put_keyword(file,'GRIDTYPE',trim(par%grid_type),'cell geometry',status)
+  call io_put_keyword(file,'DIST_CM',par%distance2cm,'centimeters in one code length',status)
+  end subroutine write_grid_units
+
+  subroutine write_leaf_sizes(file, status)
+  use iofile_mod, only: io_file_type, io_append_image, io_put_keyword
+  type(io_file_type), intent(inout) :: file
+  integer, intent(inout) :: status
+  real(wp), allocatable :: size_code(:)
+  integer :: i
+  if (par%grid_type == 'clump') then
+     allocate(size_code(N_clumps))
+     size_code = 2.0_wp * cl_radius(1:N_clumps)
+     call io_append_image(file,size_code,status,bitpix=-64)
+     call io_put_keyword(file,'EXTNAME','LeafSize','diameter; V = (pi/6)(size DIST_CM)^3',status)
+     size_code = size_code * cl_rhokap(1:N_clumps)
+     call io_append_image(file,size_code,status,bitpix=-64)
+     call io_put_keyword(file,'EXTNAME','TauRef','diameter extinction depth at lambda_ref',status)
+  else if (par%grid_type == 'amr') then
+     allocate(size_code(amr_grid%nleaf))
+     do i = 1, amr_grid%nleaf
+        size_code(i) = 2.0_wp * amr_grid%ch(amr_grid%icell_of_leaf(i))
+     enddo
+     call io_append_image(file,size_code,status,bitpix=-64)
+     call io_put_keyword(file,'EXTNAME','LeafSize','edge; V = (size DIST_CM)^3',status)
+  endif
+  end subroutine write_leaf_sizes
+
   !---------------------------------------------------------------
   integer function ncell_total(grid) result(n)
   type(grid_type), intent(in) :: grid
-  if (trim(par%grid_type) == 'amr') then
+  if (par%grid_type == 'clump') then
+     n = int(N_clumps)
+  else if (par%grid_type == 'amr') then
      n = amr_grid%nleaf
   else
      n = grid%nx*grid%ny*grid%nz
@@ -28,7 +67,9 @@ contains
   integer function cell_id_of_photon(photon, grid) result(ic)
   type(photon_type), intent(in) :: photon
   type(grid_type),   intent(in) :: grid
-  if (trim(par%grid_type) == 'amr') then
+  if (par%grid_type == 'clump') then
+     ic = photon%icell_clump
+  else if (par%grid_type == 'amr') then
      ic = photon%icell_amr
   else
      ic = (photon%kcell-1)*grid%nx*grid%ny + (photon%jcell-1)*grid%nx + photon%icell
@@ -40,7 +81,10 @@ contains
   type(grid_type), intent(in) :: grid
   integer,         intent(in) :: ic
   integer :: i, j, k
-  if (trim(par%grid_type) == 'amr') then
+  if (par%grid_type == 'clump') then
+     rhk = 0.0_wp
+     if (ic > 0) rhk = cl_rhokap(ic)
+  else if (par%grid_type == 'amr') then
      rhk = amr_grid%rhokap(ic)
   else
      call car_ijk(grid, ic, i, j, k)
@@ -53,7 +97,9 @@ contains
   type(grid_type), intent(in) :: grid
   integer,         intent(in) :: ic
   integer :: icell
-  if (trim(par%grid_type) == 'amr') then
+  if (par%grid_type == 'clump') then
+     vol = fourpi/3.0_wp * cl_radius(ic)**3
+  else if (par%grid_type == 'amr') then
      icell = amr_grid%icell_of_leaf(ic)
      vol   = (2.0_wp*amr_grid%ch(icell))**3
   else
@@ -67,7 +113,11 @@ contains
   integer,         intent(in)  :: ic
   real(kind=wp),   intent(out) :: x, y, z
   integer :: i, j, k, icell
-  if (trim(par%grid_type) == 'amr') then
+  if (par%grid_type == 'clump') then
+     x = cl_x(ic)
+     y = cl_y(ic)
+     z = cl_z(ic)
+  else if (par%grid_type == 'amr') then
      icell = amr_grid%icell_of_leaf(ic)
      x = amr_grid%cx(icell);  y = amr_grid%cy(icell);  z = amr_grid%cz(icell)
   else
@@ -87,8 +137,13 @@ contains
   integer,           intent(in)    :: ic
   type(photon_type), intent(inout) :: photon
   integer :: i, j, k, icell
-  real(kind=wp) :: h
-  if (trim(par%grid_type) == 'amr') then
+  real(kind=wp) :: h, u1, u2, u3
+  if (par%grid_type == 'clump') then
+     u1 = rand_number()
+     u2 = rand_number()
+     u3 = rand_number()
+     call cell_random_position_u(grid, ic, photon, u1, u2, u3)
+  else if (par%grid_type == 'amr') then
      icell = amr_grid%icell_of_leaf(ic)
      h = amr_grid%ch(icell)
      photon%x = amr_grid%cx(icell) + (2.0_wp*rand_number()-1.0_wp)*h
@@ -114,8 +169,16 @@ contains
   type(photon_type), intent(inout) :: photon
   real(kind=wp),     intent(in)    :: u1, u2, u3
   integer :: i, j, k, icell
-  real(kind=wp) :: h
-  if (trim(par%grid_type) == 'amr') then
+  real(kind=wp) :: h, mu, rho
+  if (par%grid_type == 'clump') then
+     h = cl_radius(ic)*u1**(1.0_wp/3.0_wp)
+     mu = 2.0_wp*u2-1.0_wp
+     rho = h*sqrt(max(0.0_wp,1.0_wp-mu*mu))
+     photon%x = cl_x(ic) + rho*cos(twopi*u3)
+     photon%y = cl_y(ic) + rho*sin(twopi*u3)
+     photon%z = cl_z(ic) + h*mu
+     call clump_position_indices(grid, ic, photon)
+  else if (par%grid_type == 'amr') then
      icell = amr_grid%icell_of_leaf(ic)
      h = amr_grid%ch(icell)
      photon%x = amr_grid%cx(icell) + (2.0_wp*u1-1.0_wp)*h
@@ -141,7 +204,9 @@ contains
   type(photon_type), intent(inout) :: photon
   integer :: i, j, k
   call cell_center(grid, ic, photon%x, photon%y, photon%z)
-  if (trim(par%grid_type) == 'amr') then
+  if (par%grid_type == 'clump') then
+     call clump_position_indices(grid, ic, photon)
+  else if (par%grid_type == 'amr') then
      photon%icell_amr = ic
   else
      call car_ijk(grid, ic, i, j, k)
@@ -150,6 +215,16 @@ contains
   end subroutine cell_center_photon
 
   !---------------------------------------------------------------
+  subroutine clump_position_indices(grid, ic, photon)
+  type(grid_type), intent(in) :: grid
+  integer, intent(in) :: ic
+  type(photon_type), intent(inout) :: photon
+  photon%icell_clump = ic
+  photon%icell = max(1,min(grid%nx,floor((photon%x-grid%xmin)/grid%dx)+1))
+  photon%jcell = max(1,min(grid%ny,floor((photon%y-grid%ymin)/grid%dy)+1))
+  photon%kcell = max(1,min(grid%nz,floor((photon%z-grid%zmin)/grid%dz)+1))
+  end subroutine clump_position_indices
+
   pure subroutine car_ijk(grid, ic, i, j, k)
   type(grid_type), intent(in)  :: grid
   integer,         intent(in)  :: ic

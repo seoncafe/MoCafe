@@ -16,7 +16,7 @@ Cartesian sphere).  T and velocities are written for format compatibility but
 are ignored by the dust-only transport.
 
 This is a compact stand-in for the full python/AMR_grid/AMR_grid.py builder;
-it covers the validation sphere.  See AMR_CLUMPS_PLAN.md Part A / F4.
+it covers the validation sphere.  See docs/MoCafe_amr.tex.
 
 Examples
 --------

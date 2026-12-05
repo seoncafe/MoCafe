@@ -20,6 +20,7 @@ module dustemis_mod
 !--- absorbed power (radiative equilibrium), which is exact by construction and
 !--- sidesteps the SEDust absolute-normalization convention.
   use define
+  use qmc_mod,      only : qmc_uniforms_keyed
   use reflection_mod, only: stored_cell, stored_ijk, positive_cell, image_cell, cell_images, input_shape, reflected_axis
   use cellinfo_mod, only : ncell_total, cell_rhokap, cell_volume, cell_center, &
                            cell_random_position, cell_random_position_u, &
@@ -66,6 +67,7 @@ contains
   !---------------------------------------------------------------
   subroutine setup_dustemis(grid)
   use mpi
+  use sed_mod, only : sed_nlam
   implicit none
   type(grid_type), intent(in) :: grid
 
@@ -83,8 +85,32 @@ contains
      write(*,'(2a)')     'dust model                : ', trim(dmodel%name)
      write(*,'(a,i6)')   'SEDust wavelength grid    : ', nl_sed
      write(*,'(a,2es11.3)') 'SEDust lambda range (um)  : ', lam_sed(1), lam_sed(nl_sed)
+     !--- the cell arrays of each rank: J tally and its stellar copy (Lucy),
+     !--- the emission edges and the wavelength CDF of every cell
+     write(*,'(a,i0,a,f10.3,a)') 'dust-emission arrays      : ', ncell_tot, ' cells, ', &
+        8.0_wp*real(ncell_tot, wp)*real(4*sed_nlam + 1, wp) &
+        /1024.0_wp**3, ' GB on each MPI rank'
   endif
   end subroutine setup_dustemis
+
+  !---------------------------------------------------------------
+  !--- MPI_SUM over all ranks of a (m, n) array in column pieces, so that no
+  !--- single call counts more than huge(0) elements (a medium with many cells
+  !--- times many bins exceeds the 32-bit count).
+  subroutine allreduce_sum_columns(a)
+  use mpi
+  real(kind=wp), intent(inout) :: a(:,:)
+  integer :: ncol, j0, n, ierr
+  ncol = max(1, int(min(int(huge(0), int64)/max(int(size(a,1), int64), 1_int64), &
+                         int(size(a,2), int64))))
+  j0 = 1
+  do while (j0 <= size(a,2))
+     n = min(ncol, size(a,2) - j0 + 1)
+     call MPI_ALLREDUCE(MPI_IN_PLACE, a(:,j0:j0+n-1), size(a,1)*n, MPI_DOUBLE_PRECISION, MPI_SUM, &
+                        MPI_COMM_WORLD, ierr)
+     j0 = j0 + n
+  enddo
+  end subroutine allreduce_sum_columns
 
   !---------------------------------------------------------------
   !--- compute each cell's emission from the reduced J tally.
@@ -243,8 +269,8 @@ contains
 
   !--- combine partial results of each cell across ranks.
   call MPI_ALLREDUCE(MPI_IN_PLACE, cell_Lemit, ncell_tot,       MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
-  call MPI_ALLREDUCE(MPI_IN_PLACE, cell_lamj_edge, (nl_mc+1)*ncell_tot, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
-  call MPI_ALLREDUCE(MPI_IN_PLACE, cell_cdfw,      nl_mc*ncell_tot,     MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
+  call allreduce_sum_columns(cell_lamj_edge)
+  call allreduce_sum_columns(cell_cdfw)
   call MPI_ALLREDUCE(MPI_IN_PLACE, cell_Teq,   ncell_tot,       MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
   Labs_total = sum(cell_Lemit)
 
@@ -536,6 +562,7 @@ contains
   use mpi
   use sed_mod,    only : sed_nlam, sed_wave, sed_dwave, sed_sext
   use iofile_mod
+  use cellinfo_mod, only: write_grid_units, write_leaf_sizes
   use utility,    only : get_base_name
   implicit none
   type(grid_type), intent(in) :: grid
@@ -545,9 +572,9 @@ contains
   real(kind=wp), allocatable :: sed_emergent(:,:), sed_intrinsic(:)
   real(kind=wp), allocatable :: dust_image(:,:,:)     ! (nxim,nyim,nl) surface brightness, observer 1
   real(kind=wp), allocatable :: Tcube(:,:,:), Lcube(:,:,:), Tleaf(:), Lleaf(:), leafxyz(:,:)
-  real(kind=wp) :: tau, r2, atten, wcell, vdet(3), r, cx, cy, cz
-  integer :: nl_mc, ic, ipc, q(3), i, j, k, il, kobs, ierr, status, ix, iy
-  logical :: is_amr
+  real(kind=wp) :: tau, r2, atten, wcell, vdet(3), r, cx, cy, cz, upt(3)
+  integer :: nl_mc, ic, ipc, q(3), i, j, k, il, kobs, ierr, status, ix, iy, npt, jp
+  logical :: is_leaf, is_clump
 
   nl_mc = sed_nlam
   allocate(sed_emergent(nl_mc, par%nobs), sed_intrinsic(nl_mc))
@@ -561,42 +588,63 @@ contains
      if (cell_Lemit(ic) > 0.0_wp) sed_intrinsic(:) = sed_intrinsic(:) + cell_Lemit(ic)*cell_bin_fraction_all(ic)
   enddo
 
-  !--- emergent SED and a pixel-resolved dust-emission image: attenuate each
-  !--- cell's isotropic emission to each observer (deterministic, no MC noise;
-  !--- IR scattering is negligible).  Distribute cells across ranks; raytrace
-  !--- at the reference wavelength and scale tau per bin by s_ext.  The image
-  !--- (observer 1) is a physical surface brightness [erg/s/cm^2/sr per bin].
+  !--- emergent SED and a pixel-resolved dust-emission image: attenuate the
+  !--- isotropic emission of each cell to each observer (deterministic, no MC
+  !--- noise; IR scattering is neglected here).  Cells are distributed across
+  !--- ranks; the rays are traced at the reference wavelength and tau is
+  !--- scaled in each bin by s_ext.  The image (observer 1) is a physical
+  !--- surface brightness [erg/s/cm^2/sr per bin].
+  !---   Cartesian and AMR media: one ray from the cell center.
+  !---   Clump medium: the emission of clump i is carried by npt =
+  !---   par%clump_sed_points points uniform in its volume (the first npt
+  !---   points of a 3-D Owen-scrambled Sobol net keyed by the clump index and
+  !---   par%iseed, mapped by cell_random_position_u), each with L_i/npt, traced
+  !---   from its own position with the full path (its own clump chord, then
+  !---   the foreground) and binned into its own pixel at its own distance.  A
+  !---   clump is not small against its depth or its projected size, so one
+  !---   center ray would misplace both its self-absorption (exp(-tau) against
+  !---   the escape factor of the sphere) and a partial occultation.
+  is_clump = trim(par%grid_type) == 'clump'
+  npt = 1
+  if (is_clump) npt = par%clump_sed_points
   do ipc = mpar%p_rank+1, ncell_total(grid), mpar%nproc
      ic = stored_cell(ipc)
      if (cell_Lemit(ic) <= 0.0_wp) cycle
-     call cell_center_photon(grid, ipc, p)
-     do kobs = 1, par%nobs
-        p%kx = observer(kobs)%x - p%x
-        p%ky = observer(kobs)%y - p%y
-        p%kz = observer(kobs)%z - p%z
-        r2   = p%kx**2 + p%ky**2 + p%kz**2
-        r    = sqrt(r2)
-        p%kx = p%kx/r;  p%ky = p%ky/r;  p%kz = p%kz/r
-        call raytrace_to_edge(p, grid, tau)
-        wcell = cell_Lemit(ic)/(cell_images(ic)*fourpi*r2*par%distance2cm**2)
-        do il = 1, nl_mc
-           atten = exp(-sed_sext(il)*tau)
-           sed_emergent(il,kobs) = sed_emergent(il,kobs) + wcell*cell_bin_fraction(il,ic)*atten
-        enddo
-        !--- pixel-resolved image for observer 1 only.
-        if (kobs == 1) then
-           vdet(1) = observer(1)%rmatrix(1,1)*p%kx + observer(1)%rmatrix(1,2)*p%ky + observer(1)%rmatrix(1,3)*p%kz
-           vdet(2) = observer(1)%rmatrix(2,1)*p%kx + observer(1)%rmatrix(2,2)*p%ky + observer(1)%rmatrix(2,3)*p%kz
-           vdet(3) = observer(1)%rmatrix(3,1)*p%kx + observer(1)%rmatrix(3,2)*p%ky + observer(1)%rmatrix(3,3)*p%kz
-           ix = floor(atan2(-vdet(1),vdet(3))*rad2deg/observer(1)%dxim+observer(1)%nxim/2.0_wp) + 1
-           iy = floor(atan2(-vdet(2),vdet(3))*rad2deg/observer(1)%dyim+observer(1)%nyim/2.0_wp) + 1
-           if (ix >= 1 .and. ix <= observer(1)%nxim .and. iy >= 1 .and. iy <= observer(1)%nyim) then
-              do il = 1, nl_mc
-                 dust_image(ix,iy,il) = dust_image(ix,iy,il) + &
-                    wcell*cell_bin_fraction(il,ic)*exp(-sed_sext(il)*tau)/observer(1)%steradian_pix
-              enddo
-           endif
+     do jp = 1, npt
+        if (is_clump) then
+           call qmc_uniforms_keyed(int(jp-1, int64), clump_point_key(ipc), upt)
+           call cell_random_position_u(grid, ipc, p, upt(1), upt(2), upt(3))
+        else
+           call cell_center_photon(grid, ipc, p)
         endif
+        do kobs = 1, par%nobs
+           p%kx = observer(kobs)%x - p%x
+           p%ky = observer(kobs)%y - p%y
+           p%kz = observer(kobs)%z - p%z
+           r2   = p%kx**2 + p%ky**2 + p%kz**2
+           r    = sqrt(r2)
+           p%kx = p%kx/r;  p%ky = p%ky/r;  p%kz = p%kz/r
+           call raytrace_to_edge(p, grid, tau)
+           wcell = cell_Lemit(ic)/(real(npt, wp)*cell_images(ic)*fourpi*r2*par%distance2cm**2)
+           do il = 1, nl_mc
+              atten = exp(-sed_sext(il)*tau)
+              sed_emergent(il,kobs) = sed_emergent(il,kobs) + wcell*cell_bin_fraction(il,ic)*atten
+           enddo
+           !--- pixel-resolved image for observer 1 only.
+           if (kobs == 1) then
+              vdet(1) = observer(1)%rmatrix(1,1)*p%kx + observer(1)%rmatrix(1,2)*p%ky + observer(1)%rmatrix(1,3)*p%kz
+              vdet(2) = observer(1)%rmatrix(2,1)*p%kx + observer(1)%rmatrix(2,2)*p%ky + observer(1)%rmatrix(2,3)*p%kz
+              vdet(3) = observer(1)%rmatrix(3,1)*p%kx + observer(1)%rmatrix(3,2)*p%ky + observer(1)%rmatrix(3,3)*p%kz
+              ix = floor(atan2(-vdet(1),vdet(3))*rad2deg/observer(1)%dxim+observer(1)%nxim/2.0_wp) + 1
+              iy = floor(atan2(-vdet(2),vdet(3))*rad2deg/observer(1)%dyim+observer(1)%nyim/2.0_wp) + 1
+              if (ix >= 1 .and. ix <= observer(1)%nxim .and. iy >= 1 .and. iy <= observer(1)%nyim) then
+                 do il = 1, nl_mc
+                    dust_image(ix,iy,il) = dust_image(ix,iy,il) + &
+                       wcell*cell_bin_fraction(il,ic)*exp(-sed_sext(il)*tau)/observer(1)%steradian_pix
+                 enddo
+              endif
+           endif
+        enddo
      enddo
   enddo
   call MPI_ALLREDUCE(MPI_IN_PLACE, sed_emergent, nl_mc*par%nobs, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
@@ -620,15 +668,17 @@ contains
   call io_put_keyword(file,'TOT_LUM', par%luminosity, 'input stellar luminosity',status)
   call io_put_keyword(file,'L_ABS',   Labs_total,     'total absorbed = emitted L',status)
   call io_put_keyword(file,'DIST_CM', par%distance2cm,'distance unit (cm)',status)
+  call io_put_keyword(file,'SED_PTS', npt, 'rays of each cell (clump: volume points)',status)
   call io_append_image(file, sed_intrinsic, status, bitpix=-64)
   call io_put_keyword(file,'EXTNAME','SED_intrinsic','intrinsic (unattenuated) dust SED [erg/s per bin]',status)
   call io_append_image(file, sed_wave, status, bitpix=-64)
   call io_put_keyword(file,'EXTNAME','Wavelength','bin centers [um]',status)
   call io_append_image(file, sed_dwave, status, bitpix=-64)
   call io_put_keyword(file,'EXTNAME','Dwavelength','bin widths [um]',status)
-  !--- T and L maps of each cell: Cartesian cube (nx,ny,nz) or arrays indexed by leaf (AMR).
-  is_amr = trim(par%grid_type) == 'amr'
-  if (is_amr) then
+  !--- T and L maps of each cell: Cartesian cube (nx,ny,nz), or arrays indexed
+  !--- by leaf (AMR) or by clump.
+  is_leaf = trim(par%grid_type) == 'amr' .or. is_clump
+  if (is_leaf) then
      allocate(Tleaf(ncell_tot), Lleaf(ncell_tot), leafxyz(ncell_tot,3))
      do ic = 1, ncell_tot
         Tleaf(ic) = cell_Teq(ic);  Lleaf(ic) = cell_Lemit(ic)
@@ -636,11 +686,13 @@ contains
         leafxyz(ic,1) = cx;  leafxyz(ic,2) = cy;  leafxyz(ic,3) = cz
      enddo
      call io_append_image(file, Tleaf, status, bitpix=-64)
-     call io_put_keyword(file,'EXTNAME','Tdust','dust temperature of each leaf [K]',status)
+     call io_put_keyword(file,'EXTNAME','Tdust','dust temperature of each leaf or clump [K]',status)
+     call write_grid_units(file,status)
      call io_append_image(file, Lleaf, status, bitpix=-64)
-     call io_put_keyword(file,'EXTNAME','Ldust','emitted luminosity of each leaf [erg/s]',status)
+     call io_put_keyword(file,'EXTNAME','Ldust','emitted luminosity of each leaf or clump [erg/s]',status)
      call io_append_image(file, leafxyz, status, bitpix=-64)
-     call io_put_keyword(file,'EXTNAME','LeafXYZ','leaf center x,y,z (code units)',status)
+     call io_put_keyword(file,'EXTNAME','LeafXYZ','leaf or clump center x,y,z (code units)',status)
+     call write_leaf_sizes(file,status)
   else
      q = [grid%nx,grid%ny,grid%nz]
      if (any(reflected_axis)) q = input_shape
@@ -656,6 +708,7 @@ contains
      enddo
      call io_append_image(file, Tcube, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Tdust','dust temperature of each cell [K]',status)
+     call write_grid_units(file,status)
      call io_append_image(file, Lcube, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Ldust','emitted luminosity of each cell [erg/s]',status)
   endif
@@ -682,7 +735,16 @@ contains
   end subroutine write_dustemis
 
   !---------------------------------------------------------------
-  !--- log-log resample of y(xin) onto xout (both ascending), clamped.
+  !--- Owen key of the emergent-SED point set of clump ic: a 32-bit mix of the
+  !--- clump index and par%iseed, so the sets differ between clumps and
+  !--- between seeds and are reproducible.
+  pure integer(kind=int64) function clump_point_key(ic) result(key)
+  integer, intent(in) :: ic
+  integer(kind=int64), parameter :: MASK32 = int(z'FFFFFFFF', int64)
+  key = iand(ieor(int(ic, int64)*2654435761_int64, &
+                  int(par%iseed, int64)*40503_int64 + 2246822519_int64), MASK32)
+  end function clump_point_key
+
   !---------------------------------------------------------------
   !--- Mean intensity on the SEDust wavelength grid, carrying the band energies
   !--- the transport actually deposited.
@@ -740,6 +802,7 @@ contains
   enddo
   end subroutine mean_intensity_on_sed_grid
 
+  !--- log-log resample of y(xin) onto xout (both ascending), clamped.
   subroutine resample_to_sed(xin, yin, xout, yout)
   implicit none
   real(kind=wp), intent(in)  :: xin(:), yin(:), xout(:)

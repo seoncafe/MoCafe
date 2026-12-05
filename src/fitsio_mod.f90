@@ -212,7 +212,8 @@ contains
   real(real64),        intent(in) :: keyvalue
   character(len=*),    intent(in) :: comment
   integer,          intent(inout) :: status
-  integer :: decimal=-8
+  !--- 17 significant digits, so a binary64 value is read back unchanged.
+  integer :: decimal=-17
   call ftpkyd(unit,trim(keyname),keyvalue,decimal,trim(comment),status)
   end subroutine fits_put_key_real64
 !--------------------
@@ -1283,25 +1284,15 @@ contains
   real(real64),     intent(out) :: array(:)
   integer,        intent(inout) :: status
 
-  real(real32), allocatable :: arr(:)
-  character(len=16) :: tform
-  integer :: numkeys=1, nfound, frow=1, felem=1, nrows
+  integer :: frow=1, felem=1, nrows
   logical :: anynull
-  real(real32) :: null32
   real(real64) :: null64
 
-  null32 = ieee_value(0.0_real32,ieee_quiet_nan)
   null64 = ieee_value(0.0_real64,ieee_quiet_nan)
-  call ftgkns(unit,'TFORM',colnum,numkeys,tform,nfound,status)
   nrows = size(array)
-  if (trim(tform) == '1D') then
-     call ftgcvd(unit,colnum,frow,felem,nrows,null64,array,anynull,status)
-  else
-     if (.not. allocated(arr)) allocate(arr(nrows))
-     call ftgcve(unit,colnum,frow,felem,nrows,null32,arr,anynull,status)
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  endif
+  !--- CFITSIO converts any numeric column type to binary64 on reading, so a
+  !--- binary64 column (TFORM '1D', 'D', '2D', ...) keeps every digit.
+  call ftgcvd(unit,colnum,frow,felem,nrows,null64,array,anynull,status)
   end subroutine fits_read_table_column_real64
 !--------------------
   subroutine fits_read_table_column_int32(unit,colnum,array,status)

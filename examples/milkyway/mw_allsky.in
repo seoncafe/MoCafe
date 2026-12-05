@@ -2,7 +2,9 @@
  !--- Stage 7: Milky-Way-like all-sky map from an interior observer.
  !--- Exponential stellar disk (4000 K) heating an exponential dust disk in a
  !--- cylinder; the observer sits off-center (like the Sun) and sees the
- !--- diffuse Galactic light + FIR cirrus over the whole sky.
+ !--- diffuse Galactic light over the whole sky.  The Lucy dust emission of
+ !--- this run goes to _dustsed (SED and observer image), not to the all-sky
+ !--- map; dust_emission_method = 'bw01' would also bin the reemission there.
  par%no_photons      = 1.0e7
  par%use_sed         = .true.
  par%save_jlam       = .true.

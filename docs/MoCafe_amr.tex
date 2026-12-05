@@ -21,7 +21,7 @@
 MoCafe's AMR mode (\texttt{par\%grid\_type = 'amr'}) replaces the uniform
 Cartesian density grid with an adaptive octree read from a generic AMR file
 (FITS / HDF5 / text) produced by the Python builders or by RAMSES /
-Illustris-TNG converters.  The octree machinery is ported from LaRT but
+Illustris-TNG converters.  The octree routines are ported from LaRT but
 stripped to grey dust radiative transfer: each leaf carries a single dust
 opacity $\kappa(il)$ (extinction per unit code length), and the photon walks
 the tree via a precomputed face-neighbor table.  Because dust scattering is
@@ -54,7 +54,7 @@ converter --- MoCafe reads only the generic format.
 nodes as needed, so the flat arrays of leaf positions and levels reconstruct
 the full tree (\texttt{parent}, \texttt{children(8,:)}, \texttt{level},
 cell centers / half-widths, and the leaf$\leftrightarrow$cell maps).  The tree
-arrays and the per-leaf opacity live in MPI-3 shared memory (one copy per
+arrays and the opacity of each leaf live in MPI-3 shared memory (one copy per
 node).
 
 \paragraph{Neighbor table.}
@@ -76,7 +76,7 @@ the box (or hit a reflective / periodic boundary, handled per
 \texttt{par\%xyz\_symmetry} / \texttt{par\%xy\_periodic}).
 
 \section{Dust opacity and normalization}
-The per-leaf grey dust opacity is set, by \texttt{par\%dust\_density\_law}, to one of
+The grey dust opacity of each leaf is set, by \texttt{par\%dust\_density\_law}, to one of
 \begin{align}
   \texttt{global\_dgr}:&\quad \kappa = n_{\rm H}\,C_{\rm ext}\,\mathrm{DGR}\,\ell_{\rm cm}, \\
   \texttt{from\_file}:&\quad \kappa = n_{\rm dust}\,C_{\rm ext}\,\ell_{\rm cm}, \\
@@ -109,7 +109,7 @@ All generic AMR files share the schema of \S2 and are produced by
 \texttt{python/AMR\_grid/}:
 \begin{itemize}
 \item \texttt{AMR\_grid.py} --- dust-only octree builder (\texttt{AMRGrid}):
-  uniform or density-gradient refinement, per-leaf \texttt{set\_density} /
+  uniform or density-gradient refinement, the leaf setters \texttt{set\_density} /
   \texttt{set\_metallicity} / \texttt{set\_neutral\_fraction} /
   \texttt{set\_dust\_density}, and FITS/HDF5/text writers (the module-level
   \texttt{write\_leaves} writes flat leaf arrays directly).
@@ -133,8 +133,7 @@ RAMSES energy/pressure and Illustris \texttt{InternalEnergy}/\texttt{Velocities}
 are skipped.  The Illustris converter was validated end-to-end on a real TNG50
 cutout (uniform-level FITS and adaptive-level HDF5 grids both read by MoCafe and
 imaged); the RAMSES converter's generic-file output path is validated against
-MoCafe, while its Fortran-record reader is a faithful port of LaRT's.  See
-\texttt{AMR\_CONVERTERS\_PLAN.md}.
+MoCafe, while its Fortran-record reader is a faithful port of LaRT's.
 
 \section{Validation}
 A uniform-density sphere on a uniform-level-5 octree (32 cells across) was
@@ -160,9 +159,8 @@ three refinement levels validates the octree's level-crossing ray traversal.
 
 \section{Scope}
 Gas velocity and temperature are deferred, so the LaRT Doppler width, Voigt
-profile, frequency tracking, per-cell velocity, diffuse Ly$\alpha$ emissivity,
+profile, frequency tracking, cell velocities, diffuse Ly$\alpha$ emissivity,
 and the HEALPix inside-observer output are not ported.  The pole-gap traversal
-helpers are kept for sparse (non-space-filling) octrees.  See
-\texttt{AMR\_CLUMPS\_PLAN.md} Part~A.
+helpers are kept for sparse (non-space-filling) octrees.
 
 \end{document}

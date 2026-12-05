@@ -486,6 +486,32 @@ class MoCafeFile:
         }
 
     # ---- header inspection helpers --------------------------------------------
+    def _cell_section(self) -> Section:
+        for name in ('J_lambda', 'Tdust'):
+            section = self.section(name)
+            if section is not None:
+                return section
+        raise ValueError("Expected a J_lambda or Tdust section")
+
+    def grid_type(self) -> str:
+        """Return the stored geometry, inferring the layout for older files."""
+        cells = self._cell_section()
+        geometry = cells.attr('GRIDTYPE')
+        if geometry is None:
+            return 'car' if cells.data.ndim in (3, 4) else 'amr'
+        if geometry not in ('car', 'amr', 'clump'):
+            raise ValueError(f"Unknown GRIDTYPE {geometry!r}")
+        return geometry
+
+    def cell_volumes_cm3(self) -> Optional[np.ndarray]:
+        """Return physical leaf volumes when the file specifies their geometry."""
+        cells = self._cell_section()
+        size = self._data('LeafSize')
+        if cells.attr('GRIDTYPE') is None or size is None or self.grid_type() == 'car':
+            return None
+        volume = (size * float(cells.attr('DIST_CM'))) ** 3
+        return (np.pi / 6) * volume if self.grid_type() == 'clump' else volume
+
     def header(self, name: Optional[str] = None) -> Dict[str, Any]:
         """Attributes of one section (default: the first image section).
 
@@ -785,6 +811,16 @@ def load_mocafe(path: str) -> MoCafeFile:
     if fmt == 'fits':
         return _load_fits(path)
     return _load_hdf5(path)
+
+
+def grid_type(path: str) -> str:
+    """Read the geometry of a radiation-field or dust-temperature file."""
+    return load_mocafe(str(path)).grid_type()
+
+
+def cell_volumes_cm3(path: str) -> Optional[np.ndarray]:
+    """Read physical leaf volumes, or return None when unavailable."""
+    return load_mocafe(str(path)).cell_volumes_cm3()
 
 
 def convert(src: str, dst: str) -> None:

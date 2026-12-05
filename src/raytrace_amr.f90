@@ -10,8 +10,8 @@ module raytrace_amr_mod
 !
 ! Bound to the raytrace_to_tau / raytrace_to_edge procedure pointers for
 ! grid_type='amr'; scattering and peeling-off are SHARED with the Cartesian
-! dust path (dust scattering is leaf-independent).  See AMR_CLUMPS_PLAN.md
-! Part A. The octree has open boundaries and no refinement gaps.
+! dust path (dust scattering is leaf-independent).  See
+! docs/MoCafe_amr.tex. The octree has open boundaries and no refinement gaps.
 ! amr_next_leaf returns no neighbor at an outer face.
 !---------------------------------------------------------------------------
   use octree_mod

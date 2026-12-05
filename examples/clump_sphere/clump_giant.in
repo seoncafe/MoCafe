@@ -4,7 +4,7 @@
  !--- so the radial optical depth from the center equals tau0 = 1.0.  This
  !--- must reproduce the homogeneous-sphere reference (smooth_ref.in) to
  !--- within Monte-Carlo noise -- the rigorous correctness test of the clump
- !--- ray-tracer (AMR_CLUMPS_PLAN.md Part B, validation item 3).
+ !--- ray-tracer (docs/MoCafe_clump.tex, Validation).
  par%no_photons      = 2.0e6
  par%hgg             = 0.0
  par%albedo          = 0.5
@@ -13,7 +13,6 @@
 
  par%grid_type        = 'clump'
  par%rmax             = 1.0
- par%clump_radius     = 1.0
  par%clump_input_file = 'clump_giant.fits'
 
  par%distance_unit   = ''

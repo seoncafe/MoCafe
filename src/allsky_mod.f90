@@ -91,7 +91,8 @@ contains
 
   !--- optical depth from the event to the interior observer: integrate only
   !--- over the segment of length r (photon-wavelength units via s_ext).
-  tau = raytrace_tau_segment(photon%x, photon%y, photon%z, pobs%kx, pobs%ky, pobs%kz, r, grid) * photon%s_ext
+  tau = raytrace_tau_segment(photon%x, photon%y, photon%z, pobs%kx, pobs%ky, pobs%kz, r, grid)
+  tau = tau * photon%s_ext
 
   select case (kind)
   case ('s')
@@ -116,15 +117,31 @@ contains
 
   !---------------------------------------------------------------
   !--- reference-wavelength optical depth along a straight segment of length
-  !--- seg from (x0,y0,z0) in direction (kx,ky,kz), on the Cartesian grid
-  !--- (Amanatides & Woo cell walk, capped at the segment length).
+  !--- seg from (x0,y0,z0) in direction (kx,ky,kz): the Cartesian grid
+  !--- (Amanatides & Woo cell walk), the AMR octree, or the clump medium (the
+  !--- depth walk of raytrace_clump_mod with the segment length as its cap,
+  !--- from the holder of the start point; clipped to the domain sphere),
+  !--- each capped at the segment length.
   function raytrace_tau_segment(x0, y0, z0, kx, ky, kz, seg, grid) result(tau)
   use octree_mod, only : amr_grid, amr_find_leaf, amr_cell_exit, amr_next_leaf
+  use clump_mod,  only : active_set_at_point
+  use raytrace_clump_mod, only : clump_depth_on_ray
   implicit none
   real(kind=wp), intent(in) :: x0, y0, z0, kx, ky, kz, seg
   type(grid_type), intent(in) :: grid
   real(kind=wp) :: tau, xp, yp, zp, d, tnext, tx, ty, tz, delx, dely, delz, step
   integer :: icell, jcell, kcell, istep, jstep, kstep, idx
+
+  if (trim(par%grid_type) == 'clump') then
+     block
+       integer(int64) :: active(8)
+       integer :: n_active
+       call active_set_at_point(x0, y0, z0, active, n_active)
+       if (n_active == 0) active(1) = 0_int64
+       call clump_depth_on_ray(x0, y0, z0, kx, ky, kz, active(1), max(seg, 0.0_wp), tau)
+     end block
+     return
+  endif
 
   !--- AMR: walk the octree from (x0,y0,z0) accumulating rhokap*step, capped at
   !--- the segment length seg (event -> interior observer).

@@ -12,7 +12,7 @@ module octree_mod
 ! the frequency/spectral handling are stripped.  Each leaf carries a single
 ! grey dust opacity rhokap(il) (extinction per unit code length).  The octree
 ! geometry (build, neighbor table, leaf finder, ray traversal incl. the
-! pole-gap fix) is preserved verbatim.  See AMR_CLUMPS_PLAN.md Part A.
+! pole-gap fix) is preserved verbatim.  See docs/MoCafe_amr.tex.
 !---------------------------------------------------------------------------
   use define
   use memory_mod
