@@ -109,10 +109,6 @@ contains
   !--- (with one process the master waits forever); a single process computes
   !--- its photons itself.
   if (mpar%nproc == 1) par%use_master_slave = .false.
-  if (par%use_shared_memory) then
-     par%use_shared_memory = .false.
-     write(*,'(a)') 'par%use_shared_memory = .true. is not allowed.'
-  endif
 
   !--- grid-type selector (LaRT v2.10 style): map legacy booleans and validate.
   if (par%use_clump_medium) par%grid_type = 'clump'

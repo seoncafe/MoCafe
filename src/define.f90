@@ -192,9 +192,8 @@ public
      !--- the external-only source_geometry = 'external_*' shorthand.
      character(len=8)   :: ext_geometry  = ''
      real(kind=wp)      :: ext_intensity = -999.0_wp
-     !--- shared memory & master-slave algorithm
+     !--- master-slave algorithm
      integer       :: num_send_at_once   = 10000
-     logical       :: use_shared_memory  = .false.
      logical       :: use_master_slave   = .true.
      logical       :: use_reduced_wgt    = .true.
      !--- quasi-random (Owen-scrambled Sobol) photon launching.  'sobol' replaces
