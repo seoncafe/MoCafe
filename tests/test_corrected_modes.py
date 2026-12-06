@@ -152,7 +152,7 @@ def external_tests(run):
     ):
         for sampling in ("random","sobol"):
             assignments=[f"par%source_geometry='external_{geom}'", "par%ext_intensity=.001",
-                         f"par%launch_sequence='{sampling}'","par%no_photons=16000"]
+                         f"par%launch_sequence='{sampling}'","par%qmc_seed=12345","par%no_photons=16000"]
             if shape:
                 assignments.append(shape)
             work=run.run(f"{geom}_{sampling}",run.deck(*assignments,sed=True))
@@ -171,7 +171,7 @@ def external_tests(run):
     assert len(sums)==2
     compare_array(sums[0],sums[1],2e-7)
     periodic=run.run("periodic_external",run.deck("par%source_geometry='external_rec',par%ext_intensity=.001",
-                        "par%xy_periodic=.true.","par%launch_sequence='sobol',par%no_photons=8192",sed=True))
+                        "par%xy_periodic=.true.","par%launch_sequence='sobol',par%qmc_seed=12345,par%no_photons=8192",sed=True))
     analytic=.001*8e-10/(1000**2*pixel)
     compare_array(total(periodic,"Direct"),analytic,.01)
 

@@ -8,7 +8,7 @@
  par%distance_unit='pc'
  par%no_photons=262144, par%no_print=262144
  par%no_photons_fuv=65536
- par%iseed=1234, par%launch_sequence='sobol'
+ par%iseed=1234, par%launch_sequence='sobol', par%qmc_seed=12345
  par%nnu_ion=32, par%eion_min=13.598, par%eion_max=100
  par%tstar=4e4, par%luminosity=3.177837e38
  par%abund_He=.1

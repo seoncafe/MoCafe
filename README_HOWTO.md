@@ -84,7 +84,7 @@ All parameters take the `par%` prefix in the namelist (`&parameters / par%... /`
 | `no_print` | 1e7 | Progress print interval (photons) |
 | `iseed` | 0 | RNG seed (0 → seeded from time/pid) |
 | `launch_sequence` | `'random'` | `'sobol'` replaces the launch draws (origin/component/wavelength/direction/entry) by an Owen-scrambled Sobol point indexed by the global photon number; transport draws stay on the Mersenne Twister.  See below |
-| `qmc_seed` | 12345 | Scramble seed for `'sobol'`; a different seed is an independent replicate |
+| `qmc_seed` | 0 | Scramble seed for `'sobol'`; a different seed is an independent replicate. `<= 0`: drawn at setup (rank 0, given to every rank) and printed in the log; enter that value to reproduce the run |
 | `luminosity` | 1.0 | Source luminosity (output is per unit luminosity) |
 | `use_master_slave` | `.true.` | Master–slave MPI with two or more ranks. One rank uses equal share. |
 | `num_send_at_once` | 10000 | Photon batch size in master–slave mode |
@@ -596,7 +596,12 @@ estimator is unchanged and unbiased.  Benefits: near-proportional packet
 counts in every wavelength bin (the count in a bin of probability `p` deviates
 from `pN` by order one instead of binomially), lower noise in the
 `Direct`/`Direct0` images, and a launch set that is **independent of the MPI
-task count** (the `Direct0` cube is bit-identical for any `-np`).  `qmc_seed`
+task count** (the `Direct0` cube is bit-identical for any `-np` for a point,
+`uniform` or `uniform_xy` source and every external field; the spherical field
+peels from a cloud-surface point placed by Sobol dimensions 8-9.  The
+rejection-based or stateful position samplers, `gaussian`, `exponential`,
+`sech`, `exp_spiral`, `sersic`, `boxy`, `bar`, `xbar`, keep the Mersenne
+Twister, so those direct images depend on the rank count).  `qmc_seed`
 selects the scramble; use several seeds as independent replicates for error
 estimates.  All three external-illumination boundaries (`sph`, `rec`, `cyl`)
 have quasi-random entry mappings, and the dust-emission packets are launched

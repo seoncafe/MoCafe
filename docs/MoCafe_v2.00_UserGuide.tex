@@ -181,7 +181,8 @@ non-zero value, \pp{use\_master\_slave} is \code{.false.} (equal-share), and
 the number of MPI ranks is fixed (\pp{iseed}${}=0$ seeds from the clock/PID).
 With \pp{launch\_sequence}${}=$\code{'sobol'} the launch set is indexed by the
 global photon number and is therefore independent of the MPI task count: the
-internal-source \code{Direct0} image is bit-identical for any \code{-np},
+\code{Direct0} image of a point, \code{uniform} or \code{uniform\_xy} source
+or an external field is bit-identical for any \code{-np},
 while the scattered field still follows the rank-local transport streams.
 
 %=============================================================================
@@ -199,7 +200,7 @@ no\_photons        & 1e5   & Number of photon packets\\
 no\_print          & 1e7   & Progress-print interval (photons)\\
 iseed              & 0     & RNG seed (0 $\to$ seeded from clock/PID)\\
 launch\_sequence   & 'random' & 'sobol' = quasi-random (Owen-scrambled Sobol) launch of every packet; transport draws stay pseudo-random (below)\\
-qmc\_seed          & 12345 & Scramble seed for 'sobol'; a different seed is an independent replicate\\
+qmc\_seed          & 0     & Scramble seed for 'sobol'; a different seed is an independent replicate.  $\le 0$: drawn at setup (rank 0, \code{/dev/urandom} or the clock, given to every rank) and printed as \code{qmc\_seed} in the log; enter that value to reproduce the run\\
 use\_master\_slave & .true.& MPI mode: master--slave vs.\ equal-share\\
 num\_send\_at\_once& 10000 & Batch size (master--slave)\\
 luminosity         & 1.0   & Total source luminosity [erg/s] (SED/emission mode)\\
@@ -218,7 +219,13 @@ unbiased.  The packet count in a wavelength bin of probability $p$ then
 deviates from $pN$ by order one (instead of binomially), the
 \code{Direct}/\code{Direct0} images lose their launch noise, and the launch
 set is independent of the MPI task count (the \code{Direct0} cube is
-bit-identical for any \code{-np}).  \pp{qmc\_seed} selects the scramble;
+bit-identical for any \code{-np} for a point source, a \code{uniform} or
+\code{uniform\_xy} source, and every external field; the spherical one peels
+from a cloud-surface point that Sobol dimensions 8--9 place).  The position
+samplers that are rejection-based or stateful (\code{gaussian},
+\code{exponential}, \code{sech}, \code{exp\_spiral}, \code{sersic},
+\code{boxy}, \code{bar}, \code{xbar}) keep the Mersenne Twister, so the
+direct images of those sources depend on the rank count.  \pp{qmc\_seed} selects the scramble;
 several seeds give independent replicates for error estimation.  All three
 external boundaries (\code{sph}, \code{rec}, \code{cyl}) have quasi-random
 entry mappings, and the dust-emission packets use a second, decorrelated

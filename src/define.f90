@@ -108,6 +108,12 @@ public
      !--- energy (J_lambda) tally so stellar and dust-emission photons with
      !--- different packet energies combine correctly (1.0 in mono mode).
      real(kind=wp) :: Lpacket = 1.0_wp
+     !--- the two uniforms that place the cloud-surface point of the
+     !--- spherical external-field direct peel (peeling_direct_external_sph2):
+     !--- dimensions 8 and 9 of the packet's Sobol point with
+     !--- launch_sequence = 'sobol' (unused by an external_sph packet);
+     !--- negative = draw them on the Mersenne Twister.
+     real(kind=wp) :: u_peel(2) = -1.0_wp
      ! Stokes parameters
      real(kind=wp) :: I,Q,U,V
   end type photon_type
@@ -206,8 +212,10 @@ public
      !--- scrambled Sobol point indexed by the global photon number; every
      !--- post-launch transport draw stays on the Mersenne Twister.  qmc_seed
      !--- selects the scramble; a different seed is an independent replicate.
+     !--- qmc_seed <= 0 (the default) draws the seed at setup (rank 0, given
+     !--- to every rank) and prints it; enter that value to reproduce a run.
      character(len=16) :: launch_sequence = 'random'
-     integer           :: qmc_seed        = 12345
+     integer           :: qmc_seed        = 0
      !--- Dust-related parameters
      real(kind=wp) :: hgg           = 0.6761
      real(kind=wp) :: albedo        = 0.3253

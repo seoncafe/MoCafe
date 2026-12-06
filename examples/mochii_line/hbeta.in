@@ -19,6 +19,7 @@
  par%no_print = 262144
  par%iseed = 1234
  par%launch_sequence = 'sobol'
+ par%qmc_seed = 12345
  par%file_format = 'hdf5'
  par%out_file = 'hbeta.h5'
 /

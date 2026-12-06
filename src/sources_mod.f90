@@ -377,19 +377,20 @@ contains
   !--- select source by luminosity CDF (quasi-random dimension 2).
   is = cdf_search(src_lum_cdf, uq(2))
 
-  !--- position from this source's geometry (unchanged from gen_source_photon;
-  !--- 'point' has no draw, the others keep Mersenne Twister sampling).
+  !--- position from this source's geometry: 'point' has no draw, the
+  !--- closed-form 'uniform' takes Sobol dimensions 6-8, and the rejection-based
+  !--- or stateful samplers keep the Mersenne Twister.
   select case (trim(par%src_geometry(is)))
   case ('uniform')
      if (par%rmax>0) then
-        rp   = rand_number()**(1.0_wp/3.0_wp) * par%rmax
-        cost = 2.0_wp*rand_number()-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)
-        phi  = twopi*rand_number()
+        rp   = uq(6)**(1.0_wp/3.0_wp) * par%rmax
+        cost = 2.0_wp*uq(7)-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)
+        phi  = twopi*uq(8)
         photon%x = rp*sint*cos(phi);  photon%y = rp*sint*sin(phi);  photon%z = rp*cost
      else
-        photon%x=grid%xmin+grid%xrange*rand_number()
-        photon%y=grid%ymin+grid%yrange*rand_number()
-        photon%z=grid%zmin+grid%zrange*rand_number()
+        photon%x=grid%xmin+grid%xrange*uq(6)
+        photon%y=grid%ymin+grid%yrange*uq(7)
+        photon%z=grid%zmin+grid%zrange*uq(8)
      endif
   case ('gaussian')
      photon%x = grid%xrange*rand_number()+grid%xmin

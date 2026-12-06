@@ -409,9 +409,11 @@ unbiased.  Owen scrambling (nested-uniform hashing) preserves the net's
 equidistribution while making replicates with different \pp{qmc\_seed} values
 statistically independent, which restores an ordinary error estimate from the
 replicate-to-replicate scatter.  Because the launch set is indexed globally,
-it is independent of the MPI task count; the direct images of internal
-sources, which depend on the launch variables alone, are then bit-identical
-for any number of ranks.  The scattered field keeps its $N^{-1/2}$ behavior:
+it is independent of the MPI task count; the direct images of point,
+\code{uniform} and \code{uniform\_xy} sources and of the external fields,
+which depend on the launch variables alone, are then bit-identical for any
+number of ranks (the rejection-based position samplers keep the Mersenne
+Twister).  The scattered field keeps its $N^{-1/2}$ behavior:
 the benefit concentrates in the wavelength allocation, the direct images, and
 the entry-point uniformity of external illumination.
 

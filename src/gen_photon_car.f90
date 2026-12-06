@@ -33,7 +33,7 @@ contains
   !--- (bit-identical).
   logical       :: use_qmc
   logical       :: radial_disk
-  real(kind=wp) :: uq(QMC_MAXDIM), uorigin
+  real(kind=wp) :: uq(QMC_MAXDIM), uorigin, upos(3)
 
   !--- reset the per-photon fields that carry default initializers in
   !--- photon_type (formerly applied by intent(out) on every call).
@@ -46,7 +46,11 @@ contains
   photon%Lpacket     = 1.0_wp
 
   use_qmc = trim(par%launch_sequence) == 'sobol'
-  if (use_qmc) call qmc_uniforms(photon%id - 1_int64, uq(1:QMC_NDIM_USED))
+  photon%u_peel = -1.0_wp
+  if (use_qmc) then
+     call qmc_uniforms(photon%id - 1_int64, uq(1:QMC_NDIM_USED))
+     photon%u_peel = uq(8:9)
+  endif
 
   !--- compose (task C2): an internal source and an isotropic external field in
   !--- one run.  Draw the packet internal-or-external in proportion to
@@ -110,24 +114,36 @@ contains
   !=== set up photon's position vector.
   select case(trim(par%source_geometry))
   case ('uniform')
+     !--- closed-form position: Sobol dimensions 6-8 with 'sobol', else three
+     !--- Mersenne Twister draws in the original order.
+     if (use_qmc) then
+        upos = uq(6:8)
+     else
+        upos(1) = rand_number();  upos(2) = rand_number();  upos(3) = rand_number()
+     endif
      if (par%rmax > 0.0_wp) then
-        rp   = (rand_number())**(1.0_wp/3.0_wp) * par%rmax
-        cost = 2.0_wp*rand_number()-1.0_wp
+        rp   = upos(1)**(1.0_wp/3.0_wp) * par%rmax
+        cost = 2.0_wp*upos(2)-1.0_wp
         sint = sqrt(1.0_wp-cost*cost)
-        phi  = twopi*rand_number()
+        phi  = twopi*upos(3)
         photon%x = rp*sint*cos(phi)
         photon%y = rp*sint*sin(phi)
         photon%z = rp*cost
-        photon%wgt = 1.0_wp
-     else if (par%rmax <= 0.0_wp) then
-        photon%x = (2.0_wp*rand_number()-1.0_wp)*grid%xmax
-        photon%y = (2.0_wp*rand_number()-1.0_wp)*grid%ymax
-        photon%z = (2.0_wp*rand_number()-1.0_wp)*grid%zmax
-        photon%wgt = 1.0_wp
+     else
+        photon%x = (2.0_wp*upos(1)-1.0_wp)*grid%xmax
+        photon%y = (2.0_wp*upos(2)-1.0_wp)*grid%ymax
+        photon%z = (2.0_wp*upos(3)-1.0_wp)*grid%zmax
      endif
+     photon%wgt = 1.0_wp
   case ('uniform_xy')
-     photon%x = grid%xrange*rand_number()+grid%xmin
-     photon%y = grid%yrange*rand_number()+grid%ymin
+     !--- Sobol dimensions 6-7 with 'sobol', else two Mersenne Twister draws.
+     if (use_qmc) then
+        upos(1:2) = uq(6:7)
+     else
+        upos(1) = rand_number();  upos(2) = rand_number()
+     endif
+     photon%x = grid%xrange*upos(1)+grid%xmin
+     photon%y = grid%yrange*upos(2)+grid%ymin
      photon%z = 0.0_wp
      photon%wgt = 1.0_wp
   case ('gaussian')

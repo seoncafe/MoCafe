@@ -12,7 +12,7 @@
  par%obsx=0, par%obsy=0, par%obsz=1, par%distance=1000
  par%nxim=81, par%nyim=81
  par%no_photons=262144, par%no_print=262144
- par%iseed=1234, par%launch_sequence='sobol'
+ par%iseed=1234, par%launch_sequence='sobol', par%qmc_seed=12345
  par%use_master_slave=.false., par%file_format='hdf5'
  par%out_file='results/hbeta.h5'
 /

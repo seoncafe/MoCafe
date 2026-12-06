@@ -45,6 +45,7 @@
  par%file_format     = 'hdf5'
  par%out_file        = 'dusty_nebula.h5'
  par%launch_sequence = 'sobol'   ! better with no_photons = 2^m, e.g. 2^21 = 2097152 (a Sobol set of 2^m points fills most evenly)
+ par%qmc_seed = 12345
  par%charge_exchange_heating = .true.
  par%hei_metastable_coupling = .true.
  par%twophoton_quenching = 'colliders'
