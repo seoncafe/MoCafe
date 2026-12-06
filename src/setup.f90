@@ -216,6 +216,30 @@ contains
            'field (par%radiation_angular_PDF_file).'
         call MPI_FINALIZE(ierr);  stop 1
      endif
+     !--- qmc_seed <= 0 (the default): rank 0 draws the scramble key once,
+     !--- from /dev/urandom or else the clock, and every rank receives it,
+     !--- because all ranks take their points from one scrambled net indexed
+     !--- by the global photon number (a key that differed between ranks
+     !--- would mix nets).  The drawn key replaces par%qmc_seed, so the log
+     !--- records the value that reproduces the run.
+     if (par%qmc_seed <= 0) then
+        block
+          integer :: key, un, ios
+          if (mpar%p_rank == 0) then
+             open(newunit=un, file='/dev/urandom', access='stream', &
+                  form='unformatted', action='read', status='old', iostat=ios)
+             if (ios == 0) then
+                read(un, iostat=ios) key
+                close(un)
+             end if
+             if (ios /= 0) call system_clock(key)
+             key = iand(key, huge(key))
+             if (key == 0) key = 1
+          end if
+          call MPI_BCAST(key, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+          par%qmc_seed = key
+        end block
+     endif
      call qmc_setup(par%qmc_seed)
      if (mpar%p_rank == 0) then
         write(*,'(a)')    '--- quasi-random launch (Owen-scrambled Sobol) ---'

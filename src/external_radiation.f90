@@ -858,16 +858,28 @@ subroutine peeling_direct_external_sph2(photon,grid)
   real(kind=wp) :: r2,r,kx,ky,kz,wgt,wgt0,tau,scal
   real(kind=wp) :: kx0,ky0,kz0,kr0,xx,yy,zz
   real(kind=wp) :: cost, cosvt0, cosvt, sinvt, vphi, cosvp, sinvp, lum_fac
+  real(kind=wp) :: u_cost, u_phi
   integer :: ix,iy,it_tau
   integer :: k
 
+  !-- the surface point: the packet's Sobol uniforms (photon%u_peel, set in
+  !-- gen_photon with launch_sequence = 'sobol'), else two Mersenne Twister
+  !-- draws in the original order.
+  if (photon%u_peel(1) >= 0.0_wp) then
+     u_cost = photon%u_peel(1)
+     u_phi  = photon%u_peel(2)
+  else
+     u_cost = rand_number()
+     u_phi  = rand_number()
+  endif
+
   !-- Assume the isotropic intensity.
-  cost   = -sqrt(rand_number())
+  cost   = -sqrt(u_cost)
 
   cosvt0 = par%rmax / par%distance
   cosvt  = cost*sqrt(1.0_wp - cosvt0**2 + (cosvt0*cost)**2) + cosvt0*(1.0_wp - cost**2)
   sinvt  = sqrt(1.0_wp - cosvt**2)
-  vphi   = twopi*rand_number()
+  vphi   = twopi*u_phi
   cosvp  = cos(vphi)
   sinvp  = sin(vphi)
   !--- (1+c)/(6 pi c^2) * (2c^2 - (1-c)(1-sqrt(1-c^2))), c = R/d, written without

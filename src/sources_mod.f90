@@ -126,31 +126,46 @@ contains
 
   !---------------------------------------------------------------
   !--- sample the position of component is into the photon.
-  subroutine sample_source_position(grid, photon, is)
+  !--- upos (optional): the Sobol position uniforms (dimensions 6-8) of a
+  !--- quasi-random launch, used by the closed-form geometries 'uniform' and
+  !--- 'uniform_xy'; absent = Mersenne Twister draws in the original order.
+  !--- The rejection-based and stateful samplers keep the Mersenne Twister.
+  subroutine sample_source_position(grid, photon, is, upos)
   implicit none
   type(grid_type),   intent(in)    :: grid
   type(photon_type), intent(inout) :: photon
   integer,           intent(in)    :: is
-  real(kind=wp) :: sint, cost, phi, rp
+  real(kind=wp), intent(in), optional :: upos(3)
+  real(kind=wp) :: sint, cost, phi, rp, u(3)
 
   select case (trim(par%src_geometry(is)))
   case ('uniform')
+     if (present(upos)) then
+        u = upos
+     else
+        u(1) = rand_number();  u(2) = rand_number();  u(3) = rand_number()
+     endif
      if (par%rmax > 0.0_wp) then
-        rp   = rand_number()**(1.0_wp/3.0_wp) * par%rmax
-        cost = 2.0_wp*rand_number()-1.0_wp
+        rp   = u(1)**(1.0_wp/3.0_wp) * par%rmax
+        cost = 2.0_wp*u(2)-1.0_wp
         sint = sqrt(1.0_wp-cost*cost)
-        phi  = twopi*rand_number()
+        phi  = twopi*u(3)
         photon%x = rp*sint*cos(phi)
         photon%y = rp*sint*sin(phi)
         photon%z = rp*cost
      else
-        photon%x = (2.0_wp*rand_number()-1.0_wp)*grid%xmax
-        photon%y = (2.0_wp*rand_number()-1.0_wp)*grid%ymax
-        photon%z = (2.0_wp*rand_number()-1.0_wp)*grid%zmax
+        photon%x = (2.0_wp*u(1)-1.0_wp)*grid%xmax
+        photon%y = (2.0_wp*u(2)-1.0_wp)*grid%ymax
+        photon%z = (2.0_wp*u(3)-1.0_wp)*grid%zmax
      endif
   case ('uniform_xy')
-     photon%x = grid%xrange*rand_number()+grid%xmin
-     photon%y = grid%yrange*rand_number()+grid%ymin
+     if (present(upos)) then
+        u(1:2) = upos(1:2)
+     else
+        u(1) = rand_number();  u(2) = rand_number()
+     endif
+     photon%x = grid%xrange*u(1)+grid%xmin
+     photon%y = grid%yrange*u(2)+grid%ymin
      photon%z = 0.0_wp
   case ('gaussian')
      photon%x = grid%xrange*rand_number()+grid%xmin
@@ -219,7 +234,7 @@ contains
   integer :: is
 
   is = cdf_search(src_lum_cdf, uq(2))
-  call sample_source_position(grid, photon, is)
+  call sample_source_position(grid, photon, is, uq(6:8))
 
   !--- isotropic direction from the quasi-random dimensions 4 (mu) and 5 (phi).
   cost = 2.0_wp*uq(4)-1.0_wp;  sint = sqrt(1.0_wp-cost*cost)

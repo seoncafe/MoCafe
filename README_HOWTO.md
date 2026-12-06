@@ -66,7 +66,7 @@ All parameters take the `par%` prefix in the namelist (`&parameters / par%... /`
 | `no_print` | 1e7 | Progress print interval (photons) |
 | `iseed` | 0 | RNG seed (0 → seeded from time/pid) |
 | `launch_sequence` | `'random'` | `'sobol'` = quasi-random (Owen-scrambled Sobol) launch of the emission direction and the external entry point (`sph`, `rec`, `cyl`), indexed by the global photon number; transport draws stay on the Mersenne Twister.  Not combined with `use_stokes`, the `(a,g)`/tau scans, or `radiation_angular_PDF_file`.  See `docs/QUASI_RANDOM_LAUNCH_MOCAFE.md` |
-| `qmc_seed` | 12345 | Scramble seed for `'sobol'`; a different seed is an independent replicate |
+| `qmc_seed` | 0 | Scramble seed for `'sobol'`; a different seed is an independent replicate. `<= 0`: drawn at setup (rank 0, given to every rank) and printed in the log; enter that value to reproduce the run |
 | `luminosity` | 1.0 | Source luminosity (output is per unit luminosity) |
 | `use_master_slave` | `.true.` | Master–slave MPI (vs. equal-share when `.false.`); a single process always uses equal-share |
 | `num_send_at_once` | 10000 | Photon batch size in master–slave mode |

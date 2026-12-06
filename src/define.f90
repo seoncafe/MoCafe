@@ -96,6 +96,12 @@ public
      real(kind=wp) :: wgt
      logical       :: inside
      real(kind=wp) :: albedo, hgg
+     !--- the two uniforms that place the cloud-surface point of the
+     !--- spherical external-field direct peel (peeling_direct_external_sph2):
+     !--- dimensions 8 and 9 of the packet's Sobol point with
+     !--- launch_sequence = 'sobol' (unused by an external_sph packet);
+     !--- negative = draw them on the Mersenne Twister.
+     real(kind=wp) :: u_peel(2) = -1.0_wp
      ! Stokes parameters
      real(kind=wp) :: I,Q,U,V
   end type photon_type
@@ -202,8 +208,10 @@ public
      !--- every post-launch transport draw stays on the Mersenne Twister.
      !--- qmc_seed selects the scramble; a different seed is an independent
      !--- replicate.  'random' (default) leaves the original launch untouched.
+     !--- qmc_seed <= 0 (the default) draws the seed at setup (rank 0, given
+     !--- to every rank) and prints it; enter that value to reproduce a run.
      character(len=16) :: launch_sequence = 'random'
-     integer           :: qmc_seed        = 12345
+     integer           :: qmc_seed        = 0
      !--- Dust-related parameters
      real(kind=wp) :: hgg           = 0.6761
      real(kind=wp) :: albedo        = 0.3253

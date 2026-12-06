@@ -35,10 +35,20 @@ module qmc_mod
   !--- number of embedded Sobol dimensions and the number reserved by the
   !--- launch.  QMC_MAXDIM covers the fixed layout with room to spare
   !--- (12 is the largest Joe & Kuo (2008) new-joe-kuo-6 dimension embedded
-  !--- here); QMC_NDIM_USED = 9 keeps the same reserved layout as
-  !--- the full code.  In this monochromatic version only dimensions 4,5
-  !--- (direction mu, phi) and 6,7 (external-sphere entry point) are actually
-  !--- consumed; dimensions 1-3 are reserved and left unused.
+  !--- here); QMC_NDIM_USED = 9 keeps the same layout as the full code:
+  !---   1 origin (internal-vs-external in compose mode)
+  !---   2 source component (reserved; unused in this version)
+  !---   3 wavelength (reserved; unused in this monochromatic version)
+  !---   4 direction mu           5 direction phi
+  !---   6 external entry: sph -> entry cos(theta); rec -> face; cyl -> cap-vs-side;
+  !---     internal 'uniform'/'uniform_xy' source -> first position coordinate
+  !---   7 external entry: sph -> entry phi;        rec/cyl -> first coordinate;
+  !---     internal 'uniform'/'uniform_xy' source -> second position coordinate
+  !---   8 internal 'uniform' source -> third position coordinate;
+  !---     external entry: rec/cyl -> second coordinate;
+  !---     sph -> direct-peel surface point cos(theta) (photon%u_peel(1))
+  !---   9 external entry: cyl -> top-vs-bottom end cap;
+  !---     sph -> direct-peel surface point phi (photon%u_peel(2))
   integer, parameter, public :: QMC_MAXDIM     = 12
   integer, parameter, public :: QMC_NDIM_USED  = 9
 
