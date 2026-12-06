@@ -15,9 +15,7 @@ contains
   type(grid_type),   intent(inout) :: grid
 
   ! local variables
-  real(kind=wp) :: cost,sint,phi,phi2,cosp,sinp
-  real(kind=wp) :: kx,ky,kz
-  real(kind=wp) :: kx1,ky1,kz1,kr
+  real(kind=wp) :: cost,sint,phi,cosp,sinp
 
   photon%nscatt  = photon%nscatt + 1
   par%nscatt_tot = par%nscatt_tot + 1
@@ -33,15 +31,7 @@ contains
   sinp = sin(phi)
 
   !--- New direction
-  kx1 = photon%kx
-  ky1 = photon%ky
-  kz1 = photon%kz
-  kr  = sqrt(kx1*kx1 + ky1*ky1)
-
-  !--- 2020-10-12
-  photon%kx = cost*kx1 + sint*(kz1*kx1*cosp - ky1*sinp)/kr
-  photon%ky = cost*ky1 + sint*(kz1*ky1*cosp + kx1*sinp)/kr
-  photon%kz = cost*kz1 - sint*cosp*kr
+  call rotate_direction(photon%kx, photon%ky, photon%kz, cost, sint, cosp, sinp)
 
   return
 end subroutine scatter_dust_nostokes
@@ -58,7 +48,6 @@ subroutine scatter_dust_nostokes_scan(photon,grid)
   type(grid_type),   intent(inout) :: grid
 
   real(kind=wp) :: cost,sint,phi,cosp,sinp
-  real(kind=wp) :: kx1,ky1,kz1,kr
   integer       :: ig
 
   photon%nscatt  = photon%nscatt + 1
@@ -88,14 +77,7 @@ subroutine scatter_dust_nostokes_scan(photon,grid)
   sinp = sin(phi)
 
   !--- New direction
-  kx1 = photon%kx
-  ky1 = photon%ky
-  kz1 = photon%kz
-  kr  = sqrt(kx1*kx1 + ky1*ky1)
-
-  photon%kx = cost*kx1 + sint*(kz1*kx1*cosp - ky1*sinp)/kr
-  photon%ky = cost*ky1 + sint*(kz1*ky1*cosp + kx1*sinp)/kr
-  photon%kz = cost*kz1 - sint*cosp*kr
+  call rotate_direction(photon%kx, photon%ky, photon%kz, cost, sint, cosp, sinp)
 
   return
 end subroutine scatter_dust_nostokes_scan
