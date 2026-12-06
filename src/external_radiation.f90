@@ -912,16 +912,8 @@ subroutine peeling_direct_external_sph2(photon,grid)
 
     !-- (xx, yy, zz) = a direction vector of a point on the cloud surface
     !--                defined by (vartheta, varphi) about the cloud-observer sightline.
-    if (kx0 == 0.0_wp .and. ky0 == 0.0_wp) then
-       xx  = sinvt*cosvp
-       yy  = sinvt*sinvp
-       zz  = cosvt*kz0
-    else
-       kr0 = sqrt(kx0**2 + ky0**2)
-       xx  = cosvt*kx0 + sinvt*(kz0*kx0*cosvp - ky0*sinvp)/kr0
-       yy  = cosvt*ky0 + sinvt*(kz0*ky0*cosvp + kx0*sinvp)/kr0
-       zz  = cosvt*kz0 - sinvt*cosvp*kr0
-    endif
+    xx = kx0;  yy = ky0;  zz = kz0
+    call rotate_direction(xx, yy, zz, cosvt, sinvt, cosvp, sinvp)
 
     !-- Define the peeled-off photon
     pobs     = photon

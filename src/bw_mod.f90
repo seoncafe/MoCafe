@@ -72,7 +72,7 @@ module bw_mod
                            cell_id_of_photon, car_ijk
   use sed_mod, only : sed_nlam, sed_edge, sed_cext_ref, &
                       sed_cext_at, sed_albedo_at, sed_sext_at, sed_hgg_at
-  use mathlib, only : gauleg
+  use mathlib, only : gauleg, rotate_direction
   use spectrum_sampler_mod, only : sample_power_law_bin
   use mrw_mod, only : mrw_on, mrw_wall_distance, mrw_first_passage_y, mrw_move_to_sphere, report_mrw_deposits
   use peelingoff_mod, only : peeling_reemit_sed
@@ -637,7 +637,7 @@ contains
   integer :: ierr, cell_last, cid, n_events, n_reemit
   logical :: reemitted, walked, primary
   type(photon_type) :: pin
-  real(kind=wp) :: tau, xi, cost, sint, phi, cosp, sinp, kx1, ky1, kz1, kr
+  real(kind=wp) :: tau, xi, cost, sint, phi, cosp, sinp
   real(kind=wp) :: dtime
 
   do ip = mpar%p_rank+1, par%nphotons, mpar%nproc
@@ -666,11 +666,7 @@ contains
            cost = rand_henyey_greenstein(photon%hgg)
            sint = sqrt(1.0_wp - cost*cost)
            phi  = twopi*rand_number();  cosp = cos(phi);  sinp = sin(phi)
-           kx1 = photon%kx;  ky1 = photon%ky;  kz1 = photon%kz
-           kr  = sqrt(kx1*kx1 + ky1*ky1)
-           photon%kx = cost*kx1 + sint*(kz1*kx1*cosp - ky1*sinp)/kr
-           photon%ky = cost*ky1 + sint*(kz1*ky1*cosp + kx1*sinp)/kr
-           photon%kz = cost*kz1 - sint*cosp*kr
+           call rotate_direction(photon%kx, photon%ky, photon%kz, cost, sint, cosp, sinp)
            reemitted = .false.
         else
            !--- absorption + immediate reemission (new wavelength, isotropic dir);

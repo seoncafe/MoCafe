@@ -4,7 +4,7 @@ use, intrinsic :: iso_fortran_env, only: real32, real64, real128, int32, int64
 implicit none
 
 private
-public minloc1, gauleg, dot_product, cross_product, one_minus_exp, minus_log_one_minus, &
+public minloc1, gauleg, dot_product, cross_product, rotate_direction, one_minus_exp, minus_log_one_minus, &
        locate, interp, interp_eq, &
        calc_Integral, calc_CDF, bin_integrals
 
@@ -19,6 +19,26 @@ interface cross_product
 end interface cross_product
 
 contains
+  !---------------------------------------------------------------
+  !--- Rotate the unit vector (kx,ky,kz) to the direction at polar angle
+  !--- theta (cost, sint) and azimuth phi (cosp, sinp) about it.  Along +z or
+  !--- -z (kx = ky = 0) the azimuth reference is the x axis.
+  pure subroutine rotate_direction(kx, ky, kz, cost, sint, cosp, sinp)
+  real(kind=wp), intent(inout) :: kx, ky, kz
+  real(kind=wp), intent(in)    :: cost, sint, cosp, sinp
+  real(kind=wp) :: kx1, ky1, kz1, kr
+  kx1 = kx;  ky1 = ky;  kz1 = kz
+  kr  = hypot(kx1, ky1)
+  if (kr > 0.0_wp) then
+     kx = cost*kx1 + sint*(kz1*kx1*cosp - ky1*sinp)/kr
+     ky = cost*ky1 + sint*(kz1*ky1*cosp + kx1*sinp)/kr
+     kz = cost*kz1 - sint*cosp*kr
+  else
+     kx = sint*cosp
+     ky = sint*sinp
+     kz = cost*sign(1.0_wp, kz1)
+  endif
+  end subroutine rotate_direction
   !---------------------------------------------------------------
   !--- 1 - exp(-x) for x >= 0 at full relative accuracy for small x
   !--- (Kahan's form of expm1: (1 - u) x / (-ln u) with u = exp(-x)).

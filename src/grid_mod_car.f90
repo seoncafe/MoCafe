@@ -226,7 +226,10 @@ contains
      par%tauhomo = dens*grid%zmax
      par%taumax  = taupole
   endif
-  !call MPI_BCAST(par%taumax, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
+  !--- every rank keeps the realized depths (the tau scan takes its reference
+  !--- from them on all ranks).
+  call MPI_BCAST(par%taumax,  1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
+  call MPI_BCAST(par%tauhomo, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
 
   !--- print out important parameters (not for the placeholder box grid of
   !--- the clump and AMR media, whose depths their own setup prints).
