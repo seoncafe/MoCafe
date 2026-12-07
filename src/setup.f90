@@ -38,13 +38,33 @@ contains
   call check_character_keys(model_infile)
   close(unit)
   if (par%mochii_emis_file /= '') then
-     if (par%grid_type=='clump'.or.par%use_clump_medium.or.par%xy_periodic.or.par%z_symmetry.or. &
-         par%xyz_symmetry.or.par%reduce_factor/=1.or.par%rmax>0.or.par%geometry/='') &
-         error stop 'MoCHII emission requires the full original AMR or Cartesian box'
+     if (par%use_clump_medium.or.par%xy_periodic.or.par%z_symmetry.or. &
+         par%xyz_symmetry.or.par%reduce_factor/=1.or.par%geometry/='') &
+         error stop 'MoCHII emission requires the full original AMR, Cartesian or clump medium'
+     if (par%grid_type/='car'.and.par%grid_type/='amr'.and.par%grid_type/='clump') &
+         error stop 'MoCHII emission requires grid_type car, amr or clump'
      if (par%use_sed.or.listed_sources().or.par%source_geometry/='point'.or.par%use_ag_list.or. &
-         par%use_tau_list.or.par%taumax>0.or.par%tauhomo>0.or.par%scatt_mat_file/=''.or. &
+         par%use_tau_list.or.par%scatt_mat_file/=''.or.par%kext_file/=''.or. &
          par%ext_intensity>0.or.par%ext_spectrum/=''.or.par%ext_tstar>0.or.explicit_line_optics) &
-         error stop 'MoCHII emission requires a single grey line, table optics, and internal illumination'
+         error stop 'MoCHII emission requires a single grey line, table optics (ion_dust_kext), and internal illumination'
+     !--- the dust laws and parameters of the MoCHII solve (grid_mod_amr there)
+     select case (trim(par%dust_density_law))
+     case ('none','global_dgr','from_file','laursen09','laursen09_live')
+     case default
+        error stop 'MoCHII dust_density_law must be none, global_dgr, from_file, laursen09 or laursen09_live'
+     end select
+     if (.not.(par%xHI_init>=0.and.par%xHI_init<=1).or..not.(par%f_ion_dust>=0.and.par%f_ion_dust<=1).or. &
+         .not.(par%f_pah>=0.and.par%f_pah<=1).or..not.(par%f_ion_pah>=0.and.par%f_ion_pah<=1)) &
+         error stop 'MoCHII xHI_init, f_ion_dust, f_pah and f_ion_pah must lie between zero and one'
+     if (.not.(par%relative_DGR>=0.and.par%relative_DGR<huge(1.0_wp)).or..not.(par%Z_global>=0.and.par%Z_global<huge(1.0_wp))) &
+         error stop 'MoCHII relative_DGR and Z_global must be finite and nonnegative'
+     if (par%dust_density_law(1:8)=='laursen0'.and..not.(par%Z_ref>0.and.par%Z_ref<huge(1.0_wp))) &
+         error stop 'MoCHII laursen09 dust requires a finite positive Z_ref'
+     if (par%grid_type=='clump') then
+        if (.not.(par%rmax>0.and.par%rmax<huge(1.0_wp))) error stop 'MoCHII clumps require finite rmax > 0'
+        if (.not.(abs(par%rmin)<huge(1.0_wp)).or.max(0.0_wp,par%rmin)>=par%rmax) &
+           error stop 'MoCHII clumps require rmin < rmax'
+     end if
   else if (any(par%mochii_emis_block/='').or.any(par%mochii_emis_wavelength/=0)) then
      error stop 'MoCHII line selection requires mochii_emis_file'
   end if
@@ -180,13 +200,15 @@ contains
         if (mpar%p_rank == 0) write(*,'(a)') 'ERROR: clump medium requires par%rmax > 0 (sphere radius).'
         call MPI_FINALIZE(ierr);  stop 1
      endif
-     if (par%clump_radius <= 0.0_wp .and. len_trim(par%clump_input_file) == 0) then
+     !--- a MoCHII clump medium takes its spheres from the emission file.
+     if (par%clump_radius <= 0.0_wp .and. len_trim(par%clump_input_file) == 0 .and. &
+         par%mochii_emis_file == '') then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: a generated clump population requires par%clump_radius > 0.'
         call MPI_FINALIZE(ierr);  stop 1
      endif
      if (len_trim(par%clump_input_file) == 0 .and. par%clump_N_clumps <= 0 .and. &
-         par%clump_f_vol <= 0.0_wp .and. par%clump_f_cov <= 0.0_wp) then
+         par%clump_f_vol <= 0.0_wp .and. par%clump_f_cov <= 0.0_wp .and. par%mochii_emis_file == '') then
         if (mpar%p_rank == 0) write(*,'(a)') &
            'ERROR: clump medium requires one of clump_N_clumps / clump_f_vol / clump_f_cov (or clump_input_file).'
         call MPI_FINALIZE(ierr);  stop 1
@@ -490,7 +512,7 @@ contains
      if (len_trim(par%base_name)==0) error stop 'par%out_file must name a file'
      islash=index(par%base_name,'/',back=.true.)
      if (islash>0) then
-        inquire(file=par%base_name(:islash)//'.',exist=output_directory_exists)
+        output_directory_exists = path_exists(par%base_name(:islash)//'.')
         if (.not.output_directory_exists) error stop 'Output directory does not exist: '//par%base_name(:islash)
      endif
      !--- par%file_format is authoritative. If par%out_file carries a different
@@ -914,4 +936,20 @@ contains
   endif
   end subroutine setup_compose
   !=================================================
+  !+++++++++++++++++++++++++++++++++++++++++++
+  !--- whether a file or directory exists (POSIX access).  Fortran INQUIRE
+  !--- on a directory is compiler dependent: Intel ifx returns .false.
+  logical function path_exists(path)
+  use, intrinsic :: iso_c_binding, only: c_char, c_int, c_null_char
+  character(*), intent(in) :: path
+  interface
+     integer(c_int) function c_access(name, mode) bind(C, name='access')
+     import :: c_char, c_int
+     character(kind=c_char), intent(in) :: name(*)
+     integer(c_int), value :: mode
+     end function c_access
+  end interface
+  integer(c_int), parameter :: F_OK = 0_c_int
+  path_exists = c_access(trim(path)//c_null_char, F_OK) == 0_c_int
+  end function path_exists
 end module setup_mod

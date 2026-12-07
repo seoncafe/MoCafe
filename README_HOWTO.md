@@ -775,7 +775,7 @@ the `_jlam`/`_dustsed`/`_bwdust` outputs become arrays indexed by leaf plus a
 | `amr_type` | `'generic'` | Only `'generic'`; `'ramses'` is rejected (convert first) |
 | `amr_file` | `''` | Generic AMR file (`.h5`, `.hdf5`, `.fits`, `.fits.gz`, `.dat`) |
 | `dust_density_law` | `'global_dgr'` | Dust opacity model for each leaf (below) |
-| `DGR` | 1e-2 | Dust-to-gas ratio for `global_dgr` |
+| `relative_DGR` | 1 | Dust-to-gas ratio relative to that of the grain model of `cext_dust` (already an extinction per H), for `global_dgr` and `laursen09`; 1 keeps the model's own dust |
 | `Z_global` | 0.0134 | Uniform metallicity for `laursen09` when no `metallicity` column |
 | `Z_ref` | 0.0134 | Reference solar metallicity |
 | `f_ion_dust` | 0.01 | Dust survival fraction in ionized gas (Laursen+09) |
@@ -802,9 +802,9 @@ name; an index fallback handles legacy files):
 
 | `dust_density_law` | Needs (columns) | Opacity of each leaf |
 |--------------|-----------------|------------------|
-| `global_dgr` | `nH` | `nH·cext_dust·DGR·distance2cm` |
+| `global_dgr` | `nH` | `nH·cext_dust·relative_DGR·distance2cm` |
 | `from_file` | `ndust` | `ndust·cext_dust·distance2cm` |
-| `laursen09` | `metallicity` **and** `xHI` | `(Z/Z_ref)(nHI + f_ion·nHII)·cext_dust·distance2cm` |
+| `laursen09` | `metallicity` **and** `xHI` | `(Z/Z_ref)(nHI + f_ion·nHII)·relative_DGR·cext_dust·distance2cm` |
 
 `laursen09` requires an explicit `xHI` column (the `T→xHI` CIE path is deferred
 with temperature).
@@ -962,25 +962,32 @@ Build MoCafe with HDF5 enabled. In `examples/mochii_line`, run
 `./run.sh /path/to/MoCHII_v1.00/examples/hei_metastable/hei_high_density_emis.h5`
 and open [the executed Hβ notebook](examples/mochii_line/hbeta.ipynb).
 The script links the original emission file locally. The example uses the
-48³ Cartesian high-density nebula, the hydrogen recombination block at
-4862.7 Å, and the initial neutral fraction 0.001. The notebook checks
+48³ Cartesian high-density nebula and the hydrogen recombination block at
+4862.7 Å. Its MoCHII solve is dust-free (`dust_density_law = 'none'`), and
+so is the image. The notebook checks
 the image luminosity against the emissivity integral and plots the direct,
 unattenuated, and scattered intensities.
 
 Set `mochii_emis_file`, `mochii_emis_block(i)`, and
 `mochii_emis_wavelength(i)` in the MoCafe namelist. Use vacuum Angstroms.
-Supply the original distance unit, grain model, and initial dust parameters.
-AMR runs read the original `amr_file` for initial `xHI` and `metallicity`.
-Cartesian runs use `mochii_xhi_init` and `Z_global`, also used for missing
-AMR columns. Use this mode for lines optically thin to gas. The
-[User Guide](docs/MoCafe_v2.00_UserGuide.pdf) describes the normalization
-and optical-depth diagnostics.
+Supply the original distance unit and `grid_type` (`car`, `amr`, or `clump`).
+MoCafe assigns the dust by the rules of the MoCHII solve. It uses the same
+keys: `dust_density_law`, `relative_DGR`, `Z_global`, `Z_ref`, `f_ion_dust`, `f_pah`,
+`f_ion_pah`, `xHI_init`, `amr_file`, `clump_input_file`, `taumax`, `tauhomo`
+(targets at `lambda_ref`), `cext_dust`, `ion_add_dust`, `ion_dust_kext`, and
+`dust_model`. Copy the values from the MoCHII input; the emission file holds
+no dust information. `laursen09_live` uses the final `x_HI` and `x_HII` of the
+emission file. The static laws use the start state of each original leaf.
+Clump runs also need `rmax` and `rmin` of the solve. The
+[User Guide](docs/MoCafe_v2.00_UserGuide.pdf) gives the formulas, the
+normalization, and the optical-depth diagnostics. Use this mode for lines
+optically thin to gas.
 
 Transfer the original scalar values and paths with the standard-library helper:
 
 ```bash
 python3 python/MoCHII/dust_inputs.py /path/to/original.in \
-  --mochii-root /path/to/MoCHII_v1.00 \
+  --mochii-root /path/to/MoCHII_v1.20 \
   --run-dir /path/to/original/run > /tmp/mochii_dust_inputs.inc
 ```
 
@@ -993,15 +1000,9 @@ directory was the launch directory. An empty original `sed_data_dir` resolves
 to `SEDust/data` under `--mochii-root`, which must also be the original
 executable directory. Comments, quoted paths, and repeated assignments are
 supported; the last assignment wins. Unsupported scalar expressions or
-missing input paths stop the transfer.
-
-For every originally dusty solve, the fragment retains an explicitly given
-per-H reference cross section, independently of the spatial dust law. An
-originally dusty static `laursen09` solve also transfers its optical-depth
-targets. For dust-free or other dust laws, the imaging distribution uses
-`A=1`, explicitly resetting those targets. The static images do not reproduce
-an original `global_dgr`, `from_file`, or `laursen09_live` dust distribution;
-the source emissivity retains that solve's physics.
+missing input paths stop the transfer. The fragment writes `cext_dust` only
+when the original input sets it, because an explicit `cext_dust` replaces the
+table value.
 
 Check the gas optical depth of the selected line. The example
 uses Hβ because the 10833 Å helium line is optically thick in this nebula.

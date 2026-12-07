@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Transfer resolved original MoCHII dust inputs into a MoCafe namelist fragment.
+"""Transfer the dust inputs of a MoCHII solve into a MoCafe namelist fragment.
+
+MoCafe assigns the dust of MoCHII line images by the rules of the solve, from
+the same keys; this helper copies their resolved values.
 
 Only scalar literals are accepted for the transferred fields. Defaults are read
 from the original checkout's src/define.f90, rather than assumed from MoCafe.
@@ -12,8 +15,9 @@ import re
 import sys
 
 FIELDS = {
-    'grid_type', 'amr_type', 'amr_file', 'distance_unit', 'xhi_init',
-    'z_global', 'z_ref', 'f_ion_dust', 'dust_model', 'sed_data_dir', 'sed_kext',
+    'grid_type', 'amr_type', 'amr_file', 'clump_input_file', 'rmax', 'rmin',
+    'distance_unit', 'xhi_init', 'relative_dgr', 'z_global', 'z_ref', 'f_ion_dust',
+    'f_pah', 'f_ion_pah', 'dust_model', 'sed_data_dir', 'sed_kext',
     'sed_nt', 'sed_tlo', 'sed_thi', 'sed_dl07_sdindex', 'sed_dl07_uisrf',
     'ion_add_dust', 'dust_density_law', 'ion_dust_kext', 'lambda_ref',
     'cext_dust', 'taumax', 'tauhomo',
@@ -100,7 +104,11 @@ def read_namelist(path: Path) -> dict:
         raise ValueError(f'{path}: missing closing slash')
     if masked[:group.start()].strip() or masked[end + 1:].strip():
         raise ValueError(f'{path}: expected only one &parameters group')
-    return assignments(clean[group.end():end], masked[group.end():end])
+    body = masked[group.end():end]
+    if any(match.group(1).lower() == 'dgr' for match in ASSIGNMENT.finditer(body)):
+        raise ValueError(f'{path}: par%DGR was renamed 2026-12-07; use par%relative_DGR, '
+                         'the dust-to-gas ratio relative to the grain model of par%cext_dust')
+    return assignments(clean[group.end():end], body)
 
 
 def read_defaults(root: Path) -> dict:
@@ -149,53 +157,58 @@ def transfer(original: Path, root: Path, run_dir: Path) -> str:
     explicit = read_namelist(original)
     values = read_defaults(root)
     values.update(explicit)
-    for key in ('grid_type', 'amr_type', 'amr_file', 'distance_unit', 'dust_model',
-                'sed_data_dir', 'sed_kext', 'ion_dust_kext', 'dust_density_law'):
+    for key in ('grid_type', 'amr_type', 'amr_file', 'clump_input_file', 'distance_unit',
+                'dust_model', 'sed_data_dir', 'sed_kext', 'ion_dust_kext', 'dust_density_law'):
         if not isinstance(values[key], str):
             raise ValueError(f'{key} must be a character literal')
     if not isinstance(values['ion_add_dust'], bool):
         raise ValueError('ion_add_dust must be logical')
-    for key in ('xhi_init', 'z_global', 'z_ref', 'f_ion_dust', 'lambda_ref',
-                'cext_dust', 'taumax', 'tauhomo', 'sed_nt', 'sed_tlo', 'sed_thi',
-                'sed_dl07_sdindex', 'sed_dl07_uisrf'):
+    for key in ('xhi_init', 'relative_dgr', 'z_global', 'z_ref', 'f_ion_dust', 'f_pah', 'f_ion_pah',
+                'lambda_ref', 'cext_dust', 'taumax', 'tauhomo', 'rmax', 'rmin',
+                'sed_nt', 'sed_tlo', 'sed_thi', 'sed_dl07_sdindex', 'sed_dl07_uisrf'):
         if isinstance(values[key], bool) or not isinstance(values[key], (int, float)):
             raise ValueError(f'{key} must be numeric')
     for key in ('sed_nt', 'sed_dl07_sdindex'):
         if not isinstance(values[key], int):
             raise ValueError(f'{key} must be an integer literal')
-    if values['grid_type'] not in ('car', 'amr') or values['amr_type'] != 'generic':
-        raise ValueError('only original generic AMR and Cartesian grids are supported')
-    if not 0 <= values['xhi_init'] <= 1 or not 0 <= values['f_ion_dust'] <= 1:
-        raise ValueError('xHI_init and f_ion_dust must lie between zero and one')
-    if values['z_global'] < 0 or values['z_ref'] <= 0 or values['lambda_ref'] <= 0:
-        raise ValueError('invalid initial metallicity or reference wavelength')
+    if values['grid_type'] not in ('car', 'amr', 'clump') or values['amr_type'] != 'generic':
+        raise ValueError('only original generic AMR, Cartesian, and clump media are supported')
+    if values['dust_density_law'] not in ('none', 'global_dgr', 'from_file', 'laursen09', 'laursen09_live'):
+        raise ValueError('unknown dust_density_law')
+    for key in ('xhi_init', 'f_ion_dust', 'f_pah', 'f_ion_pah'):
+        if not 0 <= values[key] <= 1:
+            raise ValueError(f'{key} must lie between zero and one')
+    if values['relative_dgr'] < 0 or values['z_global'] < 0 or values['z_ref'] <= 0 or values['lambda_ref'] <= 0:
+        raise ValueError('invalid relative_DGR, metallicity, or reference wavelength')
     dusty = values['ion_add_dust']
-    static = values['dust_density_law'] == 'laursen09'
     output = [
-        '! MoCHII initial dust inputs; paste inside the MoCafe &parameters group.',
+        '! MoCHII dust inputs; paste inside the MoCafe &parameters group.',
         '! Source namelist: ' + str(original),
         '! Default declarations: ' + str(root / 'src' / 'define.f90'),
         '! Original working directory: ' + str(run_dir),
-        '! Original solve: ion_add_dust=' + literal(dusty) +
-        ', dust_density_law=' + literal(values['dust_density_law']),
-        '! Images assign static laursen09 dust; the supplied intrinsic emission is retained.',
     ]
-    if not dusty or not static:
-        output.append('! Original spatial-law optical-depth targets are not transferred; imaging uses A=1.')
     result = {
         'grid_type': values['grid_type'], 'distance_unit': values['distance_unit'],
-        'dust_density_law': 'laursen09',
-        'mochii_xhi_init': values['xhi_init'], 'Z_global': values['z_global'],
+        'dust_density_law': values['dust_density_law'], 'relative_DGR': values['relative_dgr'],
+        'xHI_init': values['xhi_init'], 'Z_global': values['z_global'],
         'Z_ref': values['z_ref'], 'f_ion_dust': values['f_ion_dust'],
-        'dust_model': values['dust_model'], 'lambda_ref': values['lambda_ref'],
+        'f_pah': values['f_pah'], 'f_ion_pah': values['f_ion_pah'],
+        'taumax': values['taumax'], 'tauhomo': values['tauhomo'],
+        'ion_add_dust': dusty, 'dust_model': values['dust_model'],
+        'lambda_ref': values['lambda_ref'],
     }
     if values['amr_file']:
         result['amr_file'] = resolve_path(values['amr_file'], run_dir, amr=True)
     elif values['grid_type'] == 'amr':
         raise ValueError('original AMR run requires amr_file')
+    if values['grid_type'] == 'clump':
+        result['rmax'] = values['rmax']
+        result['rmin'] = values['rmin']
+        if values['clump_input_file']:
+            result['clump_input_file'] = resolve_path(values['clump_input_file'], run_dir, amr=True)
     table = values['ion_dust_kext'] if dusty else ''
     if table:
-        result['kext_file'] = resolve_path(table, run_dir)
+        result['ion_dust_kext'] = resolve_path(table, run_dir)
     else:
         data = values['sed_data_dir']
         result['sed_datadir'] = resolve_path(data, run_dir, directory_path=True) if data else resolve_path(
@@ -203,20 +216,10 @@ def transfer(original: Path, root: Path, run_dir: Path) -> str:
         for key in ('sed_nt', 'sed_tlo', 'sed_thi', 'sed_dl07_sdindex', 'sed_dl07_uisrf'):
             result[key] = values[key]
         result['sed_kext'] = resolve_path(values['sed_kext'], run_dir) if values['sed_kext'] else ''
-    # Grain cross-section normalization is independent of the spatial law.
-    # Preserve an explicitly resolved original reference for every dusty solve.
-    result['mochii_cext_ref'] = values['cext_dust'] if dusty and values['cext_dust'] >= 0 else -1.0
-    if dusty and static:
-        result['mochii_taumax'] = values['taumax']
-        result['mochii_tauhomo'] = values['tauhomo']
-    else:
-        # The old spatial law's optical-depth targets do not describe the
-        # newly assigned static distribution; use A=1.
-        result.update(mochii_taumax=-1.0, mochii_tauhomo=-1.0)
-    if not table:
-        result['kext_file'] = ''
-    if not values['amr_file']:
-        result['amr_file'] = ''
+    # An explicit cext_dust replaces the table value in both codes; a value
+    # left out of the original input stays out of the fragment.
+    if 'cext_dust' in explicit:
+        result['cext_dust'] = values['cext_dust']
     output.append('! Defaults used: ' + ', '.join(sorted(FIELDS - explicit.keys())))
     output.extend('par%' + key + ' = ' + literal(value) for key, value in result.items())
     return '\n'.join(output) + '\n'

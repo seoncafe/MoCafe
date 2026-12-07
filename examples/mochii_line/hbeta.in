@@ -5,9 +5,9 @@
  par%mochii_emis_wavelength(1) = 4862.7
  par%grid_type = 'car'
  par%distance_unit = 'pc'
- par%mochii_xhi_init = 0.001
- par%f_ion_dust = 0.01
- par%dust_model = 'astrodust'
+ ! dust of the MoCHII solve (hei_high_density.in): none
+ par%dust_density_law = 'none'
+ par%xHI_init = 0.001
  par%save_direc0 = .true.
  par%obsx = 0
  par%obsy = 0

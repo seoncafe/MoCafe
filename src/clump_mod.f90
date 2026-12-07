@@ -1392,7 +1392,7 @@ contains
         end do
      end do outer
      if (pair(1) > 0_int64) then
-        write(*,'(a,i0,a,i0,a)') 'ERROR: clump_input_file: clumps ', pair(1), ' and ', pair(2), &
+        write(*,'(a,i0,a,i0,a)') 'ERROR: clumps ', pair(1), ' and ', pair(2), &
            ' overlap; the clump medium requires non-overlapping clumps.'
         flush(6)
         call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
@@ -2009,6 +2009,62 @@ contains
   call MPI_BARRIER(mpar%hostcomm, ierr)
 
   end subroutine read_clumps_info
+
+  !===========================================================================
+  subroutine install_clump_spheres(xyz, diameter, rhokap, R_sphere, r_inner)
+  !---------------------------------------------------------------------------
+  ! Clump medium of a MoCHII solve: the spheres of its leaves (centers xyz,
+  ! diameters LeafSize, code length) in the leaf order, with the given grey
+  ! opacities, inside the shell r_inner <= d <= R_sphere.  Every sphere lies
+  ! inside the shell and no two overlap (MoCHII validate_population); both
+  ! are checked again here.  The arrays are present on every rank.
+  !---------------------------------------------------------------------------
+  use define
+  use mpi
+  implicit none
+  real(kind=wp), intent(in) :: xyz(:,:), diameter(:), rhokap(:), R_sphere, r_inner
+  real(kind=wp), parameter :: BOUND_RTOL = 1.0e-12_wp
+  integer(int64) :: i
+  integer        :: ierr
+  real(kind=wp)  :: d
+
+  N_clumps         = size(diameter, kind=int64)
+  sphere_R         = R_sphere
+  r_min_clump      = max(0.0_wp, r_inner)
+  profiles_active  = .false.
+  clumps_from_file = .true.
+  call create_shared_mem(cl_x,       [int(N_clumps)])
+  call create_shared_mem(cl_y,       [int(N_clumps)])
+  call create_shared_mem(cl_z,       [int(N_clumps)])
+  call create_shared_mem(cl_radius,  [int(N_clumps)])
+  call create_shared_mem(cl_radius2, [int(N_clumps)])
+  call create_shared_mem(cl_rhokap,  [int(N_clumps)])
+  if (mpar%h_rank == 0) then
+     cl_x       = real(xyz(1,:), dp)
+     cl_y       = real(xyz(2,:), dp)
+     cl_z       = real(xyz(3,:), dp)
+     cl_radius  = 0.5_wp*diameter
+     cl_radius2 = cl_radius*cl_radius
+     cl_rhokap  = rhokap
+  end if
+  call MPI_BARRIER(mpar%hostcomm, ierr)
+  do i = 1_int64, N_clumps
+     d = sqrt(cl_x(i)**2 + cl_y(i)**2 + cl_z(i)**2)
+     if (d + cl_radius(i) > sphere_R*(1.0_wp + BOUND_RTOL) .or. (r_min_clump > 0.0_wp .and. &
+         d - cl_radius(i) < r_min_clump*(1.0_wp - BOUND_RTOL))) then
+        if (mpar%p_rank == 0) write(*,'(a,i0,a)') 'ERROR: MoCHII clump ', i, ' crosses the shell rmin <= d <= rmax'
+        flush(6)
+        call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
+     end if
+  end do
+  cl_radius_max  = maxval(cl_radius(1:N_clumps))
+  cl_rhokap_ref  = cl_rhokap(1)
+  base_radius_in = cl_radius_max
+  base_rhokap_in = cl_rhokap_ref
+  call build_clump_csr()
+  call MPI_BARRIER(mpar%hostcomm, ierr)
+  call check_clump_overlap()
+  end subroutine install_clump_spheres
   !===========================================================================
 
   !===========================================================================

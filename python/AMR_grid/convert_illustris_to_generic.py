@@ -37,9 +37,10 @@ X_H        = 0.76                       # primordial hydrogen mass fraction
 ILLUSTRIS_MASS_CGS = 1.0e10 * MSUN_CGS  # 10^10 Msun / h
 
 
-def laursen09_ndust(nH, xHI, Z, Z_ref=0.0134, f_ion=0.01):
+def laursen09_ndust(nH, xHI, Z, Z_ref=0.0134, f_ion=0.01, relative_dgr=1.0):
+    """Dust abundance of the 'laursen09' law, (Z/Z_ref)(nHI + f_ion nHII) relative_DGR."""
     nHI, nHII = nH * xHI, nH * (1.0 - xHI)
-    return (Z / max(Z_ref, 1e-30)) * (nHI + f_ion * nHII)
+    return (Z / max(Z_ref, 1e-30)) * (nHI + f_ion * nHII) * relative_dgr
 
 
 # --------------------------------------------------------------------------
@@ -136,9 +137,11 @@ def main(argv=None):
     ap.add_argument("--metallicity", type=float, default=None,
                     help="uniform Z fallback when GFM_Metallicity absent")
     ap.add_argument("--emit-ndust", action="store_true",
-                    help="precompute ndust = laursen09(nH,xHI,Z) and write it")
+                    help="precompute ndust = laursen09(nH,xHI,Z,relative_DGR) and write it")
     ap.add_argument("--Z-ref", type=float, default=0.0134)
     ap.add_argument("--f-ion", type=float, default=0.01)
+    ap.add_argument("--relative-dgr", type=float, default=1.0,
+                    help="relative_DGR of the laursen09 ndust (1 = the grain model's own)")
     ap.add_argument("--sfr-mask", choices=["keep", "drop"], default="keep",
                     help="keep or drop star-forming cells (no temperature used)")
     ap.add_argument("--api-key", default=None)
@@ -218,7 +221,7 @@ def main(argv=None):
     if args.emit_ndust and data["metallicity"] is not None:
         def ndust_fn(x, y, z):
             return laursen09_ndust(interp.nH_fn(x, y, z), interp.xHI_fn(x, y, z),
-                                   interp.Z_fn(x, y, z), args.Z_ref, args.f_ion)
+                                   interp.Z_fn(x, y, z), args.Z_ref, args.f_ion, args.relative_dgr)
         grid.set_dust_density(ndust_fn)
 
     print(grid.info())

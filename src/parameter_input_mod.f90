@@ -4,7 +4,7 @@ module parameter_input_mod
   implicit none
   private
   public :: parameter_group, check_character_keys
-  logical, public :: explicit_line_optics=.false., explicit_luminosity=.false.
+  logical, public :: explicit_line_optics=.false., explicit_cext_dust=.false., explicit_luminosity=.false.
   character(*), parameter :: blanks=' '//achar(9), newline=achar(10)
   character(*), parameter :: identifier='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'
 contains
@@ -92,10 +92,15 @@ contains
           if(assignment) then
              key=token
              select case(key)
-             case('cext_dust','albedo','hgg')
+             case('albedo','hgg')
                 explicit_line_optics=.true.
+             case('cext_dust')
+                explicit_cext_dust=.true.
              case('luminosity')
                 explicit_luminosity=.true.
+             case('dgr')
+                error stop 'Input file '//filename//': par%DGR was renamed 2026-12-07; use par%relative_DGR, '// &
+                     'the dust-to-gas ratio relative to the grain model of par%cext_dust (default 1)'
              end select
              capacity=character_capacity(key)
              if(capacity>0.and.last>=first.and.first>0) capacity=max(1,min(capacity,last)-first+1)
@@ -237,6 +242,7 @@ contains
     call check_key('launch_sequence',par%launch_sequence)
     call check_key('scatt_mat_file',par%scatt_mat_file)
     call check_key('kext_file',par%kext_file)
+    call check_key('ion_dust_kext',par%ion_dust_kext)
     call check_key('source_spectrum',par%source_spectrum)
     call check_key('spectrum_type',par%spectrum_type)
     call check_key('ext_spectrum',par%ext_spectrum)
@@ -303,6 +309,8 @@ contains
        capacity=len(par%scatt_mat_file)
     case('kext_file')
        capacity=len(par%kext_file)
+    case('ion_dust_kext')
+       capacity=len(par%ion_dust_kext)
     case('source_spectrum')
        capacity=len(par%source_spectrum)
     case('spectrum_type')

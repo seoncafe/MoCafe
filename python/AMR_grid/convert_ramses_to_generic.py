@@ -41,9 +41,10 @@ AU_TO_CM   = 1.495978707e13
 MASS_H_CGS = 1.6726e-24
 
 
-def laursen09_ndust(nH, xHI, Z, Z_ref=0.0134, f_ion=0.01):
+def laursen09_ndust(nH, xHI, Z, Z_ref=0.0134, f_ion=0.01, relative_dgr=1.0):
+    """Dust abundance of the 'laursen09' law, (Z/Z_ref)(nHI + f_ion nHII) relative_DGR."""
     nHI, nHII = nH * xHI, nH * (1.0 - xHI)
-    return (Z / max(Z_ref, 1e-30)) * (nHI + f_ion * nHII)
+    return (Z / max(Z_ref, 1e-30)) * (nHI + f_ion * nHII) * relative_dgr
 
 
 @dataclass
@@ -331,9 +332,11 @@ def main(argv=None):
     ap.add_argument("--ionization-index", type=int, default=None,
                     help="1-based hydro var index for the neutral fraction xHI")
     ap.add_argument("--emit-ndust", action="store_true",
-                    help="precompute ndust = laursen09(nH,xHI,Z)")
+                    help="precompute ndust = laursen09(nH,xHI,Z,relative_DGR)")
     ap.add_argument("--Z-ref", type=float, default=0.0134)
     ap.add_argument("--f-ion", type=float, default=0.01)
+    ap.add_argument("--relative-dgr", type=float, default=1.0,
+                    help="relative_DGR of the laursen09 ndust (1 = the grain model's own)")
     args = ap.parse_args(argv)
 
     repo, snap = normalize_repository_and_snapnum(args.repository, args.snapnum)
@@ -353,7 +356,7 @@ def main(argv=None):
         if Z is None:
             ap.error("--emit-ndust needs --metallicity-index or --metallicity")
         xh = xHI if xHI is not None else np.ones(nH.size)
-        ndust = laursen09_ndust(nH, xh, Z, args.Z_ref, args.f_ion)
+        ndust = laursen09_ndust(nH, xh, Z, args.Z_ref, args.f_ion, args.relative_dgr)
 
     print(f"RAMSES output_{snap:05d}: {nH.size} leaves, boxlen={boxlen:.4g} {args.output_unit}, "
           f"levels {d['level'].min()}-{d['level'].max()}, nH=[{nH.min():.3e},{nH.max():.3e}]")

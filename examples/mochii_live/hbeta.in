@@ -1,13 +1,13 @@
 &parameters
- ! Static laursen09 assignment to intrinsic emission from a true live-dust run.
- ! The initial xHI and Z reproduce the original inputs, not final fractions.
+ ! Dust of the MoCHII solve (mochii_live.in): laursen09_live on the final
+ ! ionization state of the emission file.
  par%mochii_emis_file='results/live_emis.h5'
  par%mochii_emis_block(1)='h', par%mochii_emis_wavelength(1)=4862.7
  par%grid_type='car', par%distance_unit='pc'
- par%mochii_xhi_init=.001
- par%Z_global=.0134, par%Z_ref=.0134, par%f_ion_dust=.01
- par%kext_file='original/kext_D03.dat'
- par%mochii_cext_ref=4.868e-22, par%lambda_ref=.55
+ par%dust_density_law='laursen09_live', par%xHI_init=.001
+ par%relative_DGR=1, par%Z_global=.0134, par%Z_ref=.0134, par%f_ion_dust=.01, par%f_pah=0
+ par%ion_add_dust=.true., par%ion_dust_kext='original/kext_D03.dat'
+ par%cext_dust=4.868e-22, par%lambda_ref=.55
  par%save_direc0=.true.
  par%obsx=0, par%obsy=0, par%obsz=1, par%distance=1000
  par%nxim=81, par%nyim=81

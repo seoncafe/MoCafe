@@ -10,11 +10,14 @@ module mochii_source_mod
   private
   public :: read_mochii_emissivity, setup_mochii_source, gen_mochii_photon, gen_mochii_photon_qmc
   public :: mochii_leaf_lum
-  public :: mochii_xyz, mochii_size, mochii_nh, mochii_xhii, mochii_dist_cm, mochii_nleaf, mochii_wavelength
+  public :: mochii_xyz, mochii_size, mochii_nh, mochii_xhi, mochii_xhii, mochii_dist_cm, mochii_nleaf, mochii_wavelength
+  public :: mochii_sphere_r, mochii_rmin
   integer :: mochii_nleaf = 0
   real(wp) :: mochii_dist_cm = 0.0_wp, mochii_wavelength = 0.0_wp
   real(wp), pointer :: mochii_xyz(:,:) => null(), mochii_size(:) => null()
-  real(wp), pointer :: mochii_nh(:) => null(), mochii_xhii(:) => null()
+  real(wp), pointer :: mochii_nh(:) => null(), mochii_xhi(:) => null(), mochii_xhii(:) => null()
+  ! Clump medium of the solve (SPHERE_R, RMIN keywords; negative when absent).
+  real(wp) :: mochii_sphere_r = -1.0_wp, mochii_rmin = -1.0_wp
   real(wp), pointer :: mochii_leaf_lum(:) => null(), luminosity_cdf(:) => null()
   integer, pointer :: emitting_cell(:) => null()
   logical :: source_ready = .false.
@@ -105,10 +108,39 @@ contains
     call io_close(file, status)
   end subroutine
 
+  ! Medium keywords of the solve on the LeafXYZ section (cellinfo_mod::
+  ! write_medium_keywords of MoCHII): GRIDTYPE, and for clumps SPHERE_R and
+  ! RMIN.  Files written before GRIDTYPE existed hold cube leaves.
+  subroutine read_medium_keywords()
+    type(io_file_type) :: file
+    character(80) :: comment
+    character(32) :: gridtype
+    integer :: status
+    call find_section(file, 'LeafXYZ')
+    status = 0
+    gridtype = ''
+    call io_get_keyword(file, 'GRIDTYPE', gridtype, status, comment)
+    if (status /= 0) gridtype = ''
+    if (gridtype == '' .and. trim(par%grid_type) == 'clump') &
+      call source_error('emission file has no GRIDTYPE; it does not hold a clump medium')
+    if (gridtype /= '' .and. trim(gridtype) /= trim(par%grid_type)) &
+      call source_error('grid_type differs from the GRIDTYPE '//trim(gridtype)//' of the solve')
+    if (trim(par%grid_type) == 'clump') then
+      status = 0
+      call io_get_keyword(file, 'SPHERE_R', mochii_sphere_r, status, comment)
+      if (status /= 0) call source_error('clump emission file has no SPHERE_R')
+      call io_get_keyword(file, 'RMIN', mochii_rmin, status, comment)
+      if (status /= 0) call source_error('clump emission file has no RMIN')
+    endif
+    status = 0
+    call io_close(file, status)
+  end subroutine
+
   subroutine read_mochii_emissivity()
-    real(wp), allocatable :: sizes(:), xyz(:,:), nh(:), xhii(:), wave(:), emis(:,:), lum(:)
+    real(wp), allocatable :: sizes(:), xyz(:,:), nh(:), xhi(:), xhii(:), wave(:), emis(:,:), lum(:)
     integer :: ierr, b, t, nt, axis, nmatch, previous
-    logical :: has_xhii
+    logical :: has_xhii, has_xhi
+    real(wp) :: volume_factor
     real(wp) :: selected, reference, block_luminosity
     if (mochii_nleaf > 0) return
     if (mpar%p_rank == 0) then
@@ -119,6 +151,7 @@ contains
     call create_shared_mem(mochii_xyz, [3,mochii_nleaf])
     call create_shared_mem(mochii_size, [mochii_nleaf])
     call create_shared_mem(mochii_nh, [mochii_nleaf])
+    call create_shared_mem(mochii_xhi, [mochii_nleaf])
     call create_shared_mem(mochii_xhii, [mochii_nleaf])
     call create_shared_mem(mochii_leaf_lum, [mochii_nleaf])
     if (mpar%p_rank == 0) then
@@ -130,15 +163,26 @@ contains
       else
         call source_error('LeafXYZ dimensions do not uniquely identify the leaf axis')
       endif
+      call read_medium_keywords()
+      ! A clump leaf is a sphere of diameter LeafSize (V = pi/6 size^3).
+      volume_factor = 1.0_wp
+      if (trim(par%grid_type) == 'clump') volume_factor = pi/6.0_wp
       call read_vector('n_H', nh)
       call read_vector('x_HII', xhii, found=has_xhii)
+      call read_vector('x_HI', xhi, found=has_xhi)
+      if (.not.has_xhii .and. .not.has_xhi) call source_error('missing sections x_HII and x_HI')
       if (.not.has_xhii) then
-        call read_vector('x_HI', xhii)
-        xhii = 1.0_wp-xhii
-        write(*,'(a)') 'MoCHII diagnostic: x_HII inferred as 1-x_HI (legacy file).'
+        xhii = 1.0_wp-xhi
+        write(*,'(a)') 'MoCHII: x_HII inferred as 1-x_HI (legacy file).'
       endif
-      if (size(nh) /= mochii_nleaf .or. size(xhii) /= mochii_nleaf) &
+      if (.not.has_xhi) then
+        xhi = 1.0_wp-xhii
+        write(*,'(a)') 'MoCHII: x_HI inferred as 1-x_HII (legacy file).'
+      endif
+      if (size(nh) /= mochii_nleaf .or. size(xhii) /= mochii_nleaf .or. size(xhi) /= mochii_nleaf) &
         call source_error('hydrogen fields do not match LeafSize')
+      if (any(.not.ieee_is_finite(xhi)) .or. any(xhi < 0.0_wp) .or. any(xhi > 1.0_wp)) &
+        call source_error('invalid x_HI')
       if (any(.not.ieee_is_finite(xyz)) .or. any(.not.ieee_is_finite(sizes))) &
         call source_error('non-finite leaf geometry')
       if (any(sizes <= 0.0_wp)) call source_error('non-positive leaf size')
@@ -148,10 +192,15 @@ contains
       if (.not.ieee_is_finite(mochii_dist_cm)) call source_error('non-finite DIST_CM')
       if (mochii_dist_cm <= 0.0_wp) call source_error('non-positive DIST_CM')
       if (.not.ieee_is_finite(par%distance2cm)) call source_error('non-finite distance2cm')
-      if (abs(mochii_dist_cm-par%distance2cm) > 1.0e-10_wp*mochii_dist_cm) &
+      ! The length unit of the solve must be the one of distance_unit.  The
+      ! tolerance 1e-6 catches a wrong unit (pc against kpc or au) and accepts
+      ! files written with the parsec 3.0856776e18 cm of MoCHII v1.00 instead
+      ! of the IAU value (relative difference 6e-9).
+      if (abs(mochii_dist_cm-par%distance2cm) > 1.0e-6_wp*mochii_dist_cm) &
         call source_error('DIST_CM differs from distance2cm')
       mochii_size = sizes
       mochii_nh = nh
+      mochii_xhi = xhi
       mochii_xhii = xhii
       allocate(lum(mochii_nleaf))
       lum = 0.0_wp
@@ -194,10 +243,10 @@ contains
         if (any(.not.ieee_is_finite(emis)) .or. any(emis < 0.0_wp)) call source_error('invalid emissivity')
         if (axis == 1) then
           lum = lum + emis(:,nt)
-          block_luminosity = sum(emis(:,nt)*(sizes*mochii_dist_cm)**3)
+          block_luminosity = sum(emis(:,nt)*volume_factor*(sizes*mochii_dist_cm)**3)
         else
           lum = lum + emis(nt,:)
-          block_luminosity = sum(emis(nt,:)*(sizes*mochii_dist_cm)**3)
+          block_luminosity = sum(emis(nt,:)*volume_factor*(sizes*mochii_dist_cm)**3)
         endif
         write(*,'(a,a,a,es18.10,a,es18.10)') 'MoCHII block ', trim(par%mochii_emis_block(b)), &
           ': wavelength [Angstrom] = ', wave(nt), ', luminosity [erg/s] = ', &
@@ -208,17 +257,20 @@ contains
       if (reference == 0.0_wp) call source_error('no emissivity blocks selected')
       if (abs(reference-1215.67_wp)<0.2_wp) call source_error('Ly-alpha requires resonant transfer')
       mochii_wavelength = reference
-      mochii_leaf_lum = lum*(sizes*mochii_dist_cm)**3
+      mochii_leaf_lum = lum*volume_factor*(sizes*mochii_dist_cm)**3
       if (any(.not.ieee_is_finite(mochii_leaf_lum))) call source_error('non-finite leaf luminosity')
       if (sum(mochii_leaf_lum) <= 0.0_wp) call source_error('zero line luminosity')
-      deallocate(sizes, xyz, nh, xhii, lum)
+      deallocate(sizes, xyz, nh, xhi, xhii, lum)
     endif
     call MPI_BCAST(mochii_dist_cm, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
     call MPI_BCAST(mochii_wavelength, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
+    call MPI_BCAST(mochii_sphere_r, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
+    call MPI_BCAST(mochii_rmin, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
     if (mpar%h_rank == 0) then
       call MPI_BCAST(mochii_xyz, 3*mochii_nleaf, MPI_DOUBLE_PRECISION, 0, mpar%SAME_HRANK_COMM, ierr)
       call MPI_BCAST(mochii_size, mochii_nleaf, MPI_DOUBLE_PRECISION, 0, mpar%SAME_HRANK_COMM, ierr)
       call MPI_BCAST(mochii_nh, mochii_nleaf, MPI_DOUBLE_PRECISION, 0, mpar%SAME_HRANK_COMM, ierr)
+      call MPI_BCAST(mochii_xhi, mochii_nleaf, MPI_DOUBLE_PRECISION, 0, mpar%SAME_HRANK_COMM, ierr)
       call MPI_BCAST(mochii_xhii, mochii_nleaf, MPI_DOUBLE_PRECISION, 0, mpar%SAME_HRANK_COMM, ierr)
       call MPI_BCAST(mochii_leaf_lum, mochii_nleaf, MPI_DOUBLE_PRECISION, 0, mpar%SAME_HRANK_COMM, ierr)
     endif
@@ -308,7 +360,10 @@ contains
       seen = .false.
       do row=1,n
         position = mochii_xyz(:,row)-center_shift
-        if (trim(par%grid_type) == 'amr') then
+        if (trim(par%grid_type) == 'clump') then
+          ! mochii_grid_create installs the spheres in the leaf order.
+          cell = row
+        else if (trim(par%grid_type) == 'amr') then
           cell = amr_find_leaf(position(1), position(2), position(3))
         else
           i = floor((position(1)-grid%xmin)/grid%dx)+1
@@ -324,8 +379,13 @@ contains
         call cell_center(grid,cell,center(1),center(2),center(3))
         if (maxval(abs(position-center)) > 1.0e-10_wp*mochii_size(row)) &
           call source_error('emission and transport leaf centers differ')
-        if (abs(cell_volume(grid,cell)**(1.0_wp/3.0_wp)-mochii_size(row)) > 1.0e-10_wp*mochii_size(row)) &
+        if (trim(par%grid_type) == 'clump') then
+          ! sphere of diameter LeafSize
+          if (abs((6.0_wp*cell_volume(grid,cell)/pi)**(1.0_wp/3.0_wp)-mochii_size(row)) > 1.0e-10_wp*mochii_size(row)) &
+            call source_error('emission and transport clump diameters differ')
+        else if (abs(cell_volume(grid,cell)**(1.0_wp/3.0_wp)-mochii_size(row)) > 1.0e-10_wp*mochii_size(row)) then
           call source_error('emission and transport leaf sizes differ')
+        endif
         emitting_cell(row) = cell
         luminosity_cdf(row) = mochii_leaf_lum(row)
         if (row > 1) luminosity_cdf(row) = luminosity_cdf(row)+luminosity_cdf(row-1)

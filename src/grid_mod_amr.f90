@@ -107,9 +107,9 @@ contains
               Zuse = par%Z_global
            end if
            rho = laursen09_ndust(nH(il), xHIarr(il), Zuse, par%Z_ref, par%f_ion_dust) &
-                 * par%cext_dust * par%distance2cm
+                 * par%cext_dust * par%relative_DGR * par%distance2cm
         case default   ! 'global_dgr'
-           rho = nH(il) * par%cext_dust * par%DGR * par%distance2cm
+           rho = nH(il) * par%cext_dust * par%relative_DGR * par%distance2cm
         end select
         amr_grid%rhokap(il) = rho
      end do

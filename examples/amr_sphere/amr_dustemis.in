@@ -11,7 +11,7 @@
  par%grid_type       = 'amr'
  par%amr_file        = 'amr_sphere_uniform.fits'
  par%dust_density_law      = 'global_dgr'
- par%DGR             = 1.0e-2
+ par%relative_DGR    = 1.0
  par%nlambda         = 60
  par%lambda_min      = 0.0912
  par%lambda_max      = 2000.0

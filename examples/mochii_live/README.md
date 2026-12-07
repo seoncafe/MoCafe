@@ -1,4 +1,4 @@
-# Static-dust Hbeta imaging of a MoCHII live-dust source
+# Hbeta imaging of a MoCHII live-dust source
 
 This is a newly executed, compact adaptation of MoCHII v1.00's
 `examples/dusty_nebula` geometry and `tests/d_dusty/d_dust_l09` live-dust
@@ -7,11 +7,16 @@ live test saved a convergence log and line luminosities, but no leaf
 emissivities; this example runs the gas calculation with emissivity output.
 
 MoCHII includes genuine EUV dust absorption and scattering with
-`dust_density_law='laursen09_live'`. MoCafe then applies a **static**
-Laursen dust distribution, using the original neutral fraction and
-metallicity and the saved final hydrogen density. This is a new scattering
-calculation for the live-dust gas emissivity. It does not reproduce the
-final live dust opacity or solve the gas again.
+`dust_density_law='laursen09_live'`. `hbeta.in` now gives MoCafe the same
+dust keys, so the image uses the live-law dust of the final ionization state
+saved in the emission file.
+
+**The supplied products in `results/` and the notebook predate this change.**
+They were made with the earlier static Laursen assignment (initial neutral
+fraction 0.001 everywhere). Rerun the example to replace them.
+`results/live_emis.h5` carries the parsec 3.0856776e18 cm of MoCHII v1.00 in
+`DIST_CM`; MoCafe accepts it (tolerance 1e-6 against the IAU value). The description below refers to
+those supplied products.
 
 Open [hbeta_live.ipynb](hbeta_live.ipynb) for the executed analysis. It checks
 the line luminosity and image normalization, plots the full gas and dust
@@ -65,7 +70,7 @@ its atomic and grain-emission data relative to its executable.
 | Gas temperature | Fixed at 10000 K |
 | Gas composition | Hydrogen and helium; metals off |
 | Initial neutral fraction | 0.001 |
-| Dust parameters | Z = Z_ref = 0.0134; f_ion_dust = 0.01; DGR = 1; f_pah = 0 |
+| Dust parameters | Z = Z_ref = 0.0134; f_ion_dust = 0.01; relative_DGR = 1; f_pah = 0 |
 | Gas convergence | 25 iterations; volume criterion with drift test, tolerance 0.005 |
 | Hbeta wavelength | 4862.7 Angstrom, hydrogen recombination block |
 | Hbeta luminosity | 4.55838417e36 erg/s |

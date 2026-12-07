@@ -78,13 +78,14 @@ the box (or hit a reflective / periodic boundary, handled per
 \section{Dust opacity and normalization}
 The grey dust opacity of each leaf is set, by \texttt{par\%dust\_density\_law}, to one of
 \begin{align}
-  \texttt{global\_dgr}:&\quad \kappa = n_{\rm H}\,C_{\rm ext}\,\mathrm{DGR}\,\ell_{\rm cm}, \\
+  \texttt{global\_dgr}:&\quad \kappa = n_{\rm H}\,C_{\rm ext}\,\mathrm{DGR}_{\rm rel}\,\ell_{\rm cm}, \\
   \texttt{from\_file}:&\quad \kappa = n_{\rm dust}\,C_{\rm ext}\,\ell_{\rm cm}, \\
   \texttt{laursen09}:&\quad \kappa = \frac{Z}{Z_{\rm ref}}\big(n_{\rm H}x_{\rm HI}
-       + f_{\rm ion}\,n_{\rm H}(1-x_{\rm HI})\big)\,C_{\rm ext}\,\ell_{\rm cm},
+       + f_{\rm ion}\,n_{\rm H}(1-x_{\rm HI})\big)\,C_{\rm ext}\,\mathrm{DGR}_{\rm rel}\,\ell_{\rm cm},
 \end{align}
-with $C_{\rm ext}=$ \texttt{par\%cext\_dust} and $\ell_{\rm cm}=$
-\texttt{par\%distance2cm}.  The \texttt{laursen09} model requires an explicit
+with $C_{\rm ext}=$ \texttt{par\%cext\_dust} (an extinction per H),
+$\mathrm{DGR}_{\rm rel}=$ \texttt{par\%relative\_DGR} (the dust-to-gas ratio relative to
+that of the grain model, default 1) and $\ell_{\rm cm}=$ \texttt{par\%distance2cm}.  The \texttt{laursen09} model requires an explicit
 \texttt{xHI} column (the $T\!\to\!x_{\rm HI}$ CIE path is deferred with
 temperature).  When a system target is given, the whole population is rescaled
 by one factor so that the radial optical depth from the center to the $+z$

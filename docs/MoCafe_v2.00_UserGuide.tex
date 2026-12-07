@@ -273,7 +273,7 @@ reflection. AMR requires open boundaries.
 grid\_type         & 'car'  & 'car' (Cartesian), 'clump' (clumpy), 'amr' (octree)\\
 amr\_file          & '\,'   & Generic AMR octree file (FITS/HDF5/text) for 'amr'\\
 dust\_density\_law        & 'global\_dgr' & AMR leaf opacity: 'global\_dgr', 'from\_file', 'laursen09'\\
-DGR, Z\_global, Z\_ref, f\_ion\_dust & --- & Dust-to-gas / metallicity parameters (AMR)\\
+relative\_DGR, Z\_global, Z\_ref, f\_ion\_dust & 1, 0.0134, 0.0134, 0.01 & Dust-to-gas ratio relative to the grain model, metallicity parameters (AMR)\\
 clump\_radius      & -1     & Clump radius (clumpy medium, generated population)\\
 clump\_f\_cov / \_f\_vol / \_N\_clumps & -1 & Clump count specification\\
 clump\_tau0 / \_ndust / \_nH & -1 & Opacity specification for each clump\\
@@ -905,55 +905,94 @@ block with its vacuum wavelength in Angstroms, for example
 Each block must have a unique transition within relative tolerance $10^{-5}$.
 Up to eight blocks may contribute to one wavelength. The source luminosity
 is the sum of the cell emissivities times their physical volumes.
-Use the original distance unit. For an AMR grid supply the original generic
-leaf table in \pp{amr\_file}. The initial neutral fraction $x_0$ and
-metal mass fraction $Z$ come from its optional \code{xHI} and
-\code{metallicity} columns. For each absent column, and for Cartesian
-runs, supply the original scalar values in \pp{mochii\_xhi\_init}
-(default 1) and \pp{Z\_global}. Children inherit their original leaf's
-values. The effective hydrogen density for extinction is
-\[
- n_{\rm eff}=(Z/Z_{\rm ref})n_{\rm H}
- [x_0+f_{\rm ion,dust}(1-x_0)] .
-\]
+Use the original distance unit and \pp{grid\_type} (\code{car}, \code{amr}
+or \code{clump}); it must agree with the \code{GRIDTYPE} keyword of the
+emission file when the file has one.
+
+\paragraph{Dust amount.}
+\begin{sloppypar}
+MoCafe assigns the dust by the rules of the MoCHII solve, from the same
+input keys: \pp{dust\_density\_law}, \pp{relative\_DGR}, \pp{Z\_global},
+\pp{Z\_ref}, \pp{f\_ion\_dust}, \pp{f\_pah}, \pp{f\_ion\_pah},
+\pp{xHI\_init}, \pp{amr\_file}, \pp{clump\_input\_file}, \pp{taumax},
+\pp{tauhomo}, \pp{cext\_dust}, \pp{ion\_add\_dust} (default
+\code{.false.}, as in MoCHII), \pp{ion\_dust\_kext} and \pp{dust\_model}.
+Copy their values from the MoCHII input. The emission file holds no dust
+information, so MoCafe cannot check them.
+\end{sloppypar}
+\noindent With $c$ the extinction cross
+section per H nucleus, $d$ the length unit in cm, $s=Z/Z_{\rm ref}$, and
+$x$ the neutral fraction, ${\rm DGR}_{\rm rel}=$ \pp{relative\_DGR} (the
+dust-to-gas ratio relative to that of the grain model, default 1), the
+extinction per code length of a leaf is
+$\mathcal{N}\,a\,c\,d$, with the abundance $a$ of the law
+\begin{itemize}
+\item \code{'none'}: $a=0$;
+\item \code{'global\_dgr'} (default): $a=n_{\rm H}\,{\rm DGR}_{\rm rel}$;
+\item \code{'from\_file'}: $a=n_{\rm dust}$, the \code{ndust} column of
+  \pp{amr\_file} or the \code{NDUST} column of \pp{clump\_input\_file};
+\item \code{'laursen09'}: $a=s\,n_{\rm H}[x_0+f_{\rm ion,dust}(1-x_0)]\,{\rm DGR}_{\rm rel}$,
+  with $x_0$ the start state: the \code{xHI} column of
+  \pp{amr\_file} (required for \code{car} and \code{amr}), or for clumps the
+  \code{XHI} column of \pp{clump\_input\_file}, else \pp{xHI\_init}; $Z$ is
+  the \code{metallicity} column, else \pp{Z\_global} (always for clumps);
+\item \code{'laursen09\_live'}: $a=(Z_{\rm global}/Z_{\rm ref})\,n_{\rm H}
+  [(1-f_{\rm PAH})(x_{\rm HI}+f_{\rm ion,dust}x_{\rm HII})
+  +f_{\rm PAH}(x_{\rm HI}+f_{\rm ion,PAH}x_{\rm HII})]\,{\rm DGR}_{\rm rel}$, with
+  the final fractions \code{x\_HI} and \code{x\_HII} of the emission file.
+\end{itemize}
+The static laws keep the start state of each original leaf; a refined leaf
+takes the values of the original leaf that holds it. Without
+\pp{ion\_add\_dust} the medium has no dust.
+
+The normalization $\mathcal{N}$ is the one of the solve. It is 1 unless
+\pp{taumax} or \pp{tauhomo} is positive; these targets refer to
+\pp{lambda\_ref} and to the start state, with $x_{\rm HII}=1-x_0$ for the
+live law. For \code{car} and \code{amr}, \pp{taumax} is the depth from the
+box center along $+z$, on a ray offset by $L/2^{\ell_{\max}+3}$ in $x$ and
+$y$, with $\ell_{\max}$ the finest level of the original grid, and
+\pp{tauhomo} is the volume mean of the positive extinction times $L/2$.
+An AMR target needs the original \pp{amr\_file}. For clumps, \pp{taumax}
+is the depth along $+z$ from the center through the spheres, and
+\pp{tauhomo} is $\sum_i \kappa_i r_i^3/[r_{\max}^2(1+q+q^2)]$ with
+$q=r_{\min}/r_{\max}$; a positive target on a zero start depth stops, as
+in MoCHII. After the grid is built, MoCafe reports the realized depths at
+the line wavelength in \pp{taumax} and \pp{tauhomo}.
+
+\paragraph{Clump media.}
+With \pp{grid\_type}\,$=$\,\code{'clump'} the leaves of the emission file
+are the spheres (centers \code{LeafXYZ}, diameters \code{LeafSize}). Give
+\pp{rmax} and \pp{rmin} of the solve; they must agree with the
+\code{SPHERE\_R} and \code{RMIN} keywords of the file. The clump
+generation keys are not used. A population table in
+\pp{clump\_input\_file} must list the spheres in the leaf order; MoCafe
+reads its \code{XHI} and \code{NDUST} columns.
 
 \paragraph{Dust optics at the line wavelength.}
-With the settings above, MoCafe obtains \pp{cext\_dust}, the extinction
-cross section in cm$^2$ per H nucleus, from Astrodust at the vacuum
-wavelength of the matched H$\beta$ transition. It interpolates the cross
-section, single-scattering albedo (\pp{albedo}), and mean scattering cosine
-(\pp{hgg}) linearly in $\log\lambda$. Leave these three parameters unset
-in the line-source namelist. An explicit \pp{kext\_file} takes precedence
-over \pp{dust\_model} for all three properties. Its first four columns
-are wavelength in microns, albedo, mean scattering cosine, and extinction
-cross section per H nucleus.
-
-By default, MoCafe uses the table's absolute cross section. To reproduce an
-explicit MoCHII reference value, set \pp{mochii\_cext\_ref} to that cross
-section and \pp{lambda\_ref} to its wavelength in microns. For example,
-\file{examples/mochii\_live/hbeta.in} uses the D03 table and a reference
-cross section of $4.868\times10^{-22}$ cm$^2$ per H nucleus at
-$0.55\,\mu{\rm m}$. The H$\beta$ cross section is then
+MoCafe reads the table \pp{ion\_dust\_kext} when it is set, else the grain
+model \pp{dust\_model}. Its first four columns are wavelength in microns,
+albedo, mean scattering cosine, and extinction cross section per H
+nucleus. As in MoCHII, the cross section is interpolated log-log in
+wavelength, and the albedo (\pp{albedo}) and mean scattering cosine
+(\pp{hgg}) linearly in wavelength; leave \pp{albedo}, \pp{hgg} and
+\pp{kext\_file} unset. A \pp{cext\_dust} that appears in the input with a
+value $\ge 0$ replaces the table cross section at \pp{lambda\_ref}, and
+the cross section at the line scales with it. For example,
+\file{examples/mochii\_live/hbeta.in} uses the D03 table with
+$4.868\times10^{-22}$ cm$^2$ per H nucleus at $0.55\,\mu{\rm m}$:
 \[
  \sigma_{\rm ext}({\rm H}\beta) =
  (4.868\times10^{-22}\ {\rm cm}^2\,{\rm H}^{-1})
  \frac{\sigma_{\rm table}(0.48627\,\mu{\rm m})}
       {\sigma_{\rm table}(0.55\,\mu{\rm m})}.
 \]
-To reproduce an original static model's optical-depth target, copy it to
-\pp{mochii\_taumax} or \pp{mochii\_tauhomo}.
 
-Both dusty and dust-free MoCHII inputs use the static distribution above.
-A source computed with \code{global\_dgr}, \code{from\_file}, or
-\code{laursen09\_live} retains its original gas emissivities. Its original
-dust distribution can differ from the one used for imaging.
 Users must verify negligible gas optical depth for each selected line.
 For example, the metastable helium line near 10833 Angstroms is optically
 thick in the high-density example.
-
-The initial grid sets the normalization once. The source retains the original
-emissivities even if the adopted dust could affect the ionization balance.
-The six axis optical depths at 912 Angstroms help assess this approximation.
+The source retains the emissivities of the solve. The six axis optical
+depths at 912 Angstroms help assess whether the dust could have changed the
+ionization balance.
 The H$\beta$ example and its executed notebook are in
 \file{examples/mochii\_line/}.
 

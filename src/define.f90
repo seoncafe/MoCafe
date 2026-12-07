@@ -145,8 +145,19 @@ public
      character(len=1024) :: mochii_emis_file = ''
      character(len=32) :: mochii_emis_block(8) = ''
      real(wp) :: mochii_emis_wavelength(8) = 0.0_wp  ! vacuum Angstrom
-     real(wp) :: mochii_xhi_init = 1.0_wp
-     real(wp) :: mochii_cext_ref = -1.0_wp, mochii_taumax = -1.0_wp, mochii_tauhomo = -1.0_wp
+     !--- MoCHII line images take the dust amount by the rules of the MoCHII
+     !--- solve, from the same keys: dust_density_law, relative_DGR, Z_global, Z_ref,
+     !--- f_ion_dust, f_pah, f_ion_pah, xHI_init, amr_file, clump_input_file,
+     !--- taumax/tauhomo (targets at lambda_ref), cext_dust (C_ext/H at
+     !--- lambda_ref; given only when it appears in the input and is >= 0),
+     !--- ion_add_dust (.false. = no grains) and ion_dust_kext (optics table;
+     !--- empty = the grain model dust_model).  The four keys below are read
+     !--- only in that mode.
+     real(wp) :: xHI_init  = 1.0_wp
+     real(wp) :: f_pah     = 0.0_wp
+     real(wp) :: f_ion_pah = 0.0_wp
+     logical  :: ion_add_dust = .false.
+     character(len=1024) :: ion_dust_kext = ''
      !--- source luminosity [erg/s].  Default -999 = unset sentinel: read_input
      !--- maps it to 1.0 (exact legacy) unless an absolute (physical-type)
      !--- source spectrum file will DERIVE it from the file integral.
@@ -438,12 +449,15 @@ public
      !--- file (FITS/HDF5/text) produced by the Python builders/converters;
      !--- amr_type='ramses' is rejected (convert to 'generic' first).  The
      !--- dust opacity of each leaf follows dust_density_law: 'global_dgr'
-     !--- (nH*cext_dust*DGR), 'from_file' (ndust column), or 'laursen09'
-     !--- ((Z/Z_ref)*(nHI+f_ion*nHII), requires an xHI column).
+     !--- (nH*cext_dust*relative_DGR), 'from_file' (ndust column), or 'laursen09'
+     !--- ((Z/Z_ref)*(nHI+f_ion*nHII)*relative_DGR, requires an xHI column).
      character(len=32)  :: amr_type   = 'generic'
      character(len=1024) :: amr_file   = ''
      character(len=32)  :: dust_density_law = 'global_dgr'
-     real(kind=wp)      :: DGR        = 1.0e-2_wp
+     !--- relative_DGR is the dust-to-gas ratio relative to that of the grain
+     !--- model: cext_dust is already an extinction per H, so 1 keeps the
+     !--- model's own dust.
+     real(kind=wp)      :: relative_DGR = 1.0_wp
      real(kind=wp)      :: Z_global   = 0.0134_wp
      real(kind=wp)      :: Z_ref      = 0.0134_wp
      real(kind=wp)      :: f_ion_dust = 0.01_wp

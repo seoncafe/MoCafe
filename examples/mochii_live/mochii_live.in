@@ -23,7 +23,7 @@
  par%dust_model='astrodust'
  par%ion_dust_kext='../original/kext_D03.dat'
  par%cext_dust=4.868e-22
- par%DGR=1, par%Z_global=.0134, par%Z_ref=.0134
+ par%relative_DGR=1, par%Z_global=.0134, par%Z_ref=.0134
  par%f_ion_dust=.01, par%f_pah=0
  ! Preserve the historical live gate's gas-physics choices.
  par%charge_exchange_heating=.false., par%hei_metastable_coupling=.false.
