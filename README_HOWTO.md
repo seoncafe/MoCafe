@@ -348,7 +348,7 @@ only.  Algorithm memo: `docs/MoCafe_amr.pdf`; examples in `examples/amr_sphere/`
 | `amr_type` | `'generic'` | Only `'generic'`; `'ramses'` is rejected (convert first) |
 | `amr_file` | `''` | Generic AMR file (`.h5`, `.hdf5`, `.fits`, `.fits.gz`, `.dat`) |
 | `dust_model` | `'global_dgr'` | Per-leaf dust opacity model (below) |
-| `DGR` | 1e-2 | Dust-to-gas ratio for `global_dgr` |
+| `relative_DGR` | 1 | Dust-to-gas ratio relative to that of the grain model of `cext_dust` (already an extinction per H), for `global_dgr` and `laursen09`; 1 keeps the model's own dust |
 | `Z_global` | 0.0134 | Uniform metallicity for `laursen09` when no `metallicity` column |
 | `Z_ref` | 0.0134 | Reference solar metallicity |
 | `f_ion_dust` | 0.01 | Dust survival fraction in ionized gas (Laursen+09) |
@@ -380,9 +380,9 @@ change this box and only sets the radius of a source geometry.
 
 | `dust_model` | Needs (columns) | Per-leaf opacity |
 |--------------|-----------------|------------------|
-| `global_dgr` | `nH` | `nH·cext_dust·DGR·distance2cm` |
+| `global_dgr` | `nH` | `nH·cext_dust·relative_DGR·distance2cm` |
 | `from_file` | `ndust` | `ndust·cext_dust·distance2cm` |
-| `laursen09` | `metallicity` **and** `xHI` | `(Z/Z_ref)(nHI + f_ion·nHII)·cext_dust·distance2cm` |
+| `laursen09` | `metallicity` **and** `xHI` | `(Z/Z_ref)(nHI + f_ion·nHII)·relative_DGR·cext_dust·distance2cm` |
 
 `laursen09` requires an explicit `xHI` column (the `T→xHI` CIE path is deferred
 with temperature).

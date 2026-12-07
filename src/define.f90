@@ -247,12 +247,15 @@ public
      !--- file (FITS/HDF5/text) produced by the Python builders/converters;
      !--- amr_type='ramses' is rejected (convert to 'generic' first).  The
      !--- per-leaf dust opacity follows dust_model: 'global_dgr'
-     !--- (nH*cext_dust*DGR), 'from_file' (ndust column), or 'laursen09'
-     !--- ((Z/Z_ref)*(nHI+f_ion*nHII), requires an xHI column).
+     !--- (nH*cext_dust*relative_DGR), 'from_file' (ndust column), or 'laursen09'
+     !--- ((Z/Z_ref)*(nHI+f_ion*nHII)*relative_DGR, requires an xHI column).
      character(len=32)  :: amr_type   = 'generic'
      character(len=1024) :: amr_file  = ''
      character(len=32)  :: dust_model = 'global_dgr'
-     real(kind=wp)      :: DGR        = 1.0e-2_wp
+     !--- relative_DGR is the dust-to-gas ratio relative to that of the grain
+     !--- model: cext_dust is already an extinction per H, so 1 keeps the
+     !--- model's own dust.
+     real(kind=wp)      :: relative_DGR = 1.0_wp
      real(kind=wp)      :: Z_global   = 0.0134_wp
      real(kind=wp)      :: Z_ref      = 0.0134_wp
      real(kind=wp)      :: f_ion_dust = 0.01_wp

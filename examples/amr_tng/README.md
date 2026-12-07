@@ -17,8 +17,8 @@ per-cell `Density` → `nH`, `GFM_Metallicity` → `metallicity`, and
 `NeutralHydrogenAbundance` → `xHI`, and (with `--emit-ndust`) precomputes
 `ndust` via Laursen+09.  MoCafe's dust opacity then comes from
 `par%dust_model`:
-- `global_dgr` — `nH·cext·DGR` (needs only `nH`),
-- `laursen09`  — `(Z/Z_ref)(nHI+f_ion·nHII)·cext` (uses `metallicity`+`xHI`),
+- `global_dgr` — `nH·cext·relative_DGR` (needs only `nH`),
+- `laursen09`  — `(Z/Z_ref)(nHI+f_ion·nHII)·relative_DGR·cext` (uses `metallicity`+`xHI`),
 - `from_file`  — `ndust·cext` (needs `--emit-ndust`).
 
 ## Getting a cutout

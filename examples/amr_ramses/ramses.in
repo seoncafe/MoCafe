@@ -14,7 +14,7 @@
  par%grid_type       = 'amr'
  par%amr_file        = 'ramses.fits'
  par%dust_model      = 'global_dgr' ! 'laursen09' (metallicity+xHI) | 'from_file' (ndust)
- par%DGR             = 1.0e-2
+ par%relative_DGR    = 1.0
  par%distance_unit   = 'kpc'
 
  par%nxim = 129

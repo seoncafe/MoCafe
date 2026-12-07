@@ -18,7 +18,7 @@ contains
   !=========================================================================
   ! Dust pseudo-number density from metallicity (Laursen+09).
   !   ndust = (Z / Z_ref) * (nH*xHI + f_ion * nH*(1-xHI))
-  ! Multiplied by cext_dust * distance2cm in the caller to get the opacity.
+  ! Multiplied by relative_DGR * cext_dust * distance2cm in the caller to get the opacity.
   !=========================================================================
   elemental function laursen09_ndust(nH, xHI, Z, Z_ref, f_ion) result(ndust)
     real(wp), intent(in) :: nH, xHI, Z, Z_ref, f_ion

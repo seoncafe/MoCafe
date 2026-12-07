@@ -98,6 +98,11 @@ contains
           call parameter_assignment(input,i,token,p,first,last,assignment)
           if(assignment) then
              key=token
+             select case(key)
+             case('dgr')
+                error stop 'Input file '//filename//': par%DGR was renamed 2026-12-07; use par%relative_DGR, '// &
+                     'the dust-to-gas ratio relative to the grain model of par%cext_dust (default 1)'
+             end select
              capacity=character_capacity(key)
              if(capacity>0.and.last>=first.and.first>0) capacity=max(1,min(capacity,last)-first+1)
              i=p

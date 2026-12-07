@@ -99,7 +99,7 @@ contains
         case ('laursen09')
            if (.not. have_xHI) then
               if (mpar%p_rank == 0) write(*,'(a)') &
-                 'ERROR: dust_model=''laursen09'' requires an xHI column '// &
+                 'ERROR: dust_density_law=''laursen09'' requires an xHI column '// &
                  '(T->xHI CIE is deferred with temperature).'
               flush(6)
               call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
@@ -110,9 +110,9 @@ contains
               Zuse = par%Z_global
            end if
            rho = laursen09_ndust(nH(il), xHIarr(il), Zuse, par%Z_ref, par%f_ion_dust) &
-                 * par%cext_dust * par%distance2cm
+                 * par%cext_dust * par%relative_DGR * par%distance2cm
         case default   ! 'global_dgr'
-           rho = nH(il) * par%cext_dust * par%DGR * par%distance2cm
+           rho = nH(il) * par%cext_dust * par%relative_DGR * par%distance2cm
         end select
         amr_grid%rhokap(il) = rho
      end do
