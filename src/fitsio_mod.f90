@@ -142,8 +142,8 @@ contains
   ! immediately after ftinit corrupts the unit state (ftghdt returns
   ! status=252 BAD_HDU_NUM on the next call).  On a read-only file ftpkys
   ! fails and leaves the unit in an error state that then makes ftclos return
-  ! nonzero, so a plain read of the file would wrongly report a failure;
-  ! ftflmd guards against that.
+  ! nonzero, so a plain read (get_dimension/read_3D) would wrongly report a
+  ! failure; ftflmd guards against that.
   tmp_status = 0
   call ftflmd(unit, iomode, tmp_status)      ! iomode: 0 = read-only, 1 = read-write
   if (tmp_status == 0 .and. iomode == 1) then
@@ -212,8 +212,9 @@ contains
   real(real64),        intent(in) :: keyvalue
   character(len=*),    intent(in) :: comment
   integer,          intent(inout) :: status
-  !--- 17 significant digits, so a binary64 value is read back unchanged.
-  integer :: decimal=-17
+  ! CFITSIO uses negative precision for significant digits. Seventeen
+  ! significant digits preserve a binary64 value on a decimal round trip.
+  integer, parameter :: decimal = -17
   call ftpkyd(unit,trim(keyname),keyvalue,decimal,trim(comment),status)
   end subroutine fits_put_key_real64
 !--------------------
