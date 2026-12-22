@@ -58,7 +58,7 @@
      call write_output(trim(par%out_file),grid)
 
      write(6,'(a,es12.4)')  'Average Number of scattering : ', par%nscatt_tot
-     write(6,'(a,f8.3,a)')  'Total Excution Time          : ', par%exetime,' mins'
+     write(6,'(a,f8.3,a)')  'Total Execution Time         : ', par%exetime,' mins'
      write(6,'(2a)')        ' >>> STOP  @ ', get_date_time()
   endif
 

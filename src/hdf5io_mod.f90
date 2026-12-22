@@ -64,6 +64,8 @@ module hdf5io_mod
   integer, parameter, public :: HDF5_ERR_NOT_FOUND  = -9003
   integer, parameter, public :: HDF5_ERR_UNSUPPORTED= -9004
   integer, parameter, public :: HDF5_ERR_BACKEND    = -9005
+  !--- the dataset's rank or extents differ from the destination array
+  integer, parameter, public :: HDF5_ERR_SHAPE      = -9006
 
 #ifdef HDF5
   logical :: hdf5_initialized = .false.
@@ -1339,6 +1341,28 @@ contains
 !=============================================================================
 !  Image read (reads /<cursection>/data)
 !=============================================================================
+  !--- .true. when the dataset has rank ndim and the extents dims(1:ndim)
+  !--- (Fortran order).  A read into a destination of another shape would
+  !--- leave part of it unwritten, or run past its end, without an error from
+  !--- H5Dread, so the readers check the shape first.
+  logical function dataset_has_shape(dset_id, dims, ndim) result(same)
+    integer(hid_t),   intent(in) :: dset_id
+    integer(hsize_t), intent(in) :: dims(:)
+    integer,          intent(in) :: ndim
+    integer(hid_t)   :: space_id
+    integer(hsize_t) :: fdims(ndim), maxdims(ndim)
+    integer :: ierr, frank, nret
+    same = .false.
+    call h5dget_space_f(dset_id, space_id, ierr)
+    if (ierr /= 0) return
+    call h5sget_simple_extent_ndims_f(space_id, frank, ierr)
+    if (ierr == 0 .and. frank == ndim) then
+       call h5sget_simple_extent_dims_f(space_id, fdims, maxdims, nret)
+       same = nret == ndim .and. all(fdims == dims(1:ndim))
+    endif
+    call h5sclose_f(space_id, ierr)
+  end function dataset_has_shape
+
   subroutine read_dataset_real32_rank(state, array, dims, ndim, status)
     type(hdf5_state_type), intent(in)    :: state
     real(real32),          intent(out)   :: array(*)
@@ -1349,9 +1373,16 @@ contains
     integer :: ierr
     call h5dopen_f(int(state%cur_group, hid_t), 'data', dset_id, ierr)
     if (ierr /= 0) then; status = HDF5_ERR_NOT_FOUND; return; endif
+    if (.not. dataset_has_shape(dset_id, dims, ndim)) then
+       status = HDF5_ERR_SHAPE
+       call h5dclose_f(dset_id, ierr)
+       return
+    endif
     call h5dread_f(dset_id, H5T_NATIVE_REAL, array, dims(1:ndim), ierr)
-    call h5dclose_f(dset_id, ierr)
+    !--- keep a failed read: the close below must not clear it
     if (ierr /= 0) status = HDF5_ERR_BACKEND
+    call h5dclose_f(dset_id, ierr)
+    if (ierr /= 0 .and. status == 0) status = HDF5_ERR_BACKEND
   end subroutine read_dataset_real32_rank
 
   subroutine read_dataset_real64_rank(state, array, dims, ndim, status)
@@ -1364,9 +1395,16 @@ contains
     integer :: ierr
     call h5dopen_f(int(state%cur_group, hid_t), 'data', dset_id, ierr)
     if (ierr /= 0) then; status = HDF5_ERR_NOT_FOUND; return; endif
+    if (.not. dataset_has_shape(dset_id, dims, ndim)) then
+       status = HDF5_ERR_SHAPE
+       call h5dclose_f(dset_id, ierr)
+       return
+    endif
     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, array, dims(1:ndim), ierr)
-    call h5dclose_f(dset_id, ierr)
+    !--- keep a failed read: the close below must not clear it
     if (ierr /= 0) status = HDF5_ERR_BACKEND
+    call h5dclose_f(dset_id, ierr)
+    if (ierr /= 0 .and. status == 0) status = HDF5_ERR_BACKEND
   end subroutine read_dataset_real64_rank
 
   subroutine hdf5_read_1D_real32(state, array, status)
@@ -1561,9 +1599,16 @@ contains
     dims(1) = size(array)
     call h5dopen_f(int(state%cur_group, hid_t), trim(nm), dset_id, ierr)
     if (ierr /= 0) then; status = HDF5_ERR_NOT_FOUND; return; endif
+    if (.not. dataset_has_shape(dset_id, dims, 1)) then
+       status = HDF5_ERR_SHAPE
+       call h5dclose_f(dset_id, ierr)
+       return
+    endif
     call h5dread_f(dset_id, H5T_NATIVE_REAL, array, dims, ierr)
-    call h5dclose_f(dset_id, ierr)
+    !--- keep a failed read: the close below must not clear it
     if (ierr /= 0) status = HDF5_ERR_BACKEND
+    call h5dclose_f(dset_id, ierr)
+    if (ierr /= 0 .and. status == 0) status = HDF5_ERR_BACKEND
   end subroutine hdf5_read_table_column_real32
 
   subroutine hdf5_read_table_column_real64(state, colnum, array, status)
@@ -1582,9 +1627,16 @@ contains
     dims(1) = size(array)
     call h5dopen_f(int(state%cur_group, hid_t), trim(nm), dset_id, ierr)
     if (ierr /= 0) then; status = HDF5_ERR_NOT_FOUND; return; endif
+    if (.not. dataset_has_shape(dset_id, dims, 1)) then
+       status = HDF5_ERR_SHAPE
+       call h5dclose_f(dset_id, ierr)
+       return
+    endif
     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, array, dims, ierr)
-    call h5dclose_f(dset_id, ierr)
+    !--- keep a failed read: the close below must not clear it
     if (ierr /= 0) status = HDF5_ERR_BACKEND
+    call h5dclose_f(dset_id, ierr)
+    if (ierr /= 0 .and. status == 0) status = HDF5_ERR_BACKEND
   end subroutine hdf5_read_table_column_real64
 
   subroutine hdf5_read_table_column_int32(state, colnum, array, status)
@@ -1603,9 +1655,16 @@ contains
     dims(1) = size(array)
     call h5dopen_f(int(state%cur_group, hid_t), trim(nm), dset_id, ierr)
     if (ierr /= 0) then; status = HDF5_ERR_NOT_FOUND; return; endif
+    if (.not. dataset_has_shape(dset_id, dims, 1)) then
+       status = HDF5_ERR_SHAPE
+       call h5dclose_f(dset_id, ierr)
+       return
+    endif
     call h5dread_f(dset_id, H5T_NATIVE_INTEGER, array, dims, ierr)
-    call h5dclose_f(dset_id, ierr)
+    !--- keep a failed read: the close below must not clear it
     if (ierr /= 0) status = HDF5_ERR_BACKEND
+    call h5dclose_f(dset_id, ierr)
+    if (ierr /= 0 .and. status == 0) status = HDF5_ERR_BACKEND
   end subroutine hdf5_read_table_column_int32
 
   subroutine hdf5_read_table_column_int64(state, colnum, array, status)
@@ -1624,9 +1683,16 @@ contains
     dims(1) = size(array)
     call h5dopen_f(int(state%cur_group, hid_t), trim(nm), dset_id, ierr)
     if (ierr /= 0) then; status = HDF5_ERR_NOT_FOUND; return; endif
+    if (.not. dataset_has_shape(dset_id, dims, 1)) then
+       status = HDF5_ERR_SHAPE
+       call h5dclose_f(dset_id, ierr)
+       return
+    endif
     call h5dread_f(dset_id, H5T_STD_I64LE, array, dims, ierr)
-    call h5dclose_f(dset_id, ierr)
+    !--- keep a failed read: the close below must not clear it
     if (ierr /= 0) status = HDF5_ERR_BACKEND
+    call h5dclose_f(dset_id, ierr)
+    if (ierr /= 0 .and. status == 0) status = HDF5_ERR_BACKEND
   end subroutine hdf5_read_table_column_int64
 
 #else
