@@ -4,7 +4,7 @@
  !--- each clump's dust opacity is scaled by a power law of its center radius,
  !--- kappa(r) ~ r^(-alpha): clumps near the center are more opaque
  !--- (exercises the radial-profile tables and clump opacity assignment).
- par%no_photons      = 2.0e6
+ par%no_photons      = 2.0e7
  par%hgg             = 0.0
  par%albedo          = 0.5
  par%source_geometry = 'point'
@@ -21,16 +21,17 @@
  par%save_clump_info  = .true.
 
  par%distance_unit   = ''
- par%nxim = 129
- par%nyim = 129
+ par%nxim = 512
+ par%nyim = 512
  par%obsx = 0.0
  par%obsy = 0.0
  par%obsz = 1.0
  par%distance = 1.0e+03
 
  par%use_master_slave = .false.
+ par%launch_sequence = 'sobol'
  par%iseed    = 0
- par%no_print = 2.0e6
+ par%no_print = 2.0e7
  par%file_format = 'fits'
  par%out_file    = 'clump_powerlaw'
 /

@@ -122,7 +122,12 @@ contains
   character(len=*),    intent(in) :: fname
   integer,          intent(inout) :: status
   logical, optional,   intent(in) :: overwrite
-  integer :: blocksize=1, readwrite=0
+  integer :: blocksize, readwrite
+  !--- assigned on every call: an initializer in the declaration would make
+  !--- them SAVEd, and one call with overwrite would open every later file
+  !--- read-write.
+  blocksize = 1
+  readwrite = 0
   if (present(overwrite)) then
      if (overwrite) readwrite = 1
   endif
@@ -312,277 +317,182 @@ contains
   end subroutine fits_get_key_string
 !+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
   subroutine fits_read_1D_real32(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpve, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real32), intent(out) :: array(:)
   integer,    intent(inout) :: status
 
   !--- local variables
   real(real32) :: nullval32
-  real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1
-  character(len=72) :: comment
-  real(real64), allocatable :: arr(:)
+  integer  :: group=1, fpixel, n1
 
   nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
-  nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -32) then
-     if (.not. allocated(arr)) allocate(arr(n1))
-     call ftgpvd(unit,group,fpixel,n1,nullval64,arr,ltemp,status)
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     call ftgpve(unit,group,fpixel,n1,nullval32,array,ltemp,status)
-  endif
+  call ftgpve(unit,group,fpixel,n1,nullval32,array,ltemp,status)
   end subroutine fits_read_1D_real32
 !--------------------
   subroutine fits_read_2D_real32(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpve, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real32), intent(out) :: array(:,:)
   integer,    intent(inout) :: status
 
   !--- local variables
   real(real32) :: nullval32
-  real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1, n2, j
-  character(len=72) :: comment
-  real(real64), allocatable :: arr(:,:)
+  integer  :: group=1, fpixel, n1, n2, j
 
   nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
-  nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array,1)
   n2     = size(array,2)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -32) then
-     if (.not. allocated(arr)) allocate(arr(n1,n2))
-     do j=1, n2
-        call ftgpvd(unit,group,fpixel,n1,nullval64,arr(:,j),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     do j=1, n2
-        call ftgpve(unit,group,fpixel,n1,nullval32,array(:,j),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-  endif
+  do j=1, n2
+     call ftgpve(unit,group,fpixel,n1,nullval32,array(:,j),ltemp,status)
+     fpixel = fpixel + n1
+  enddo
   end subroutine fits_read_2D_real32
 !--------------------
   subroutine fits_read_3D_real32(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpve, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real32), intent(out) :: array(:,:,:)
   integer,    intent(inout) :: status
 
   !--- local variables
   real(real32) :: nullval32
-  real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1, n2, n3, j, k
-  character(len=72) :: comment
-  real(real64), allocatable :: arr(:,:,:)
+  integer  :: group=1, fpixel, n1, n2, n3, j, k
 
   nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
-  nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array,1)
   n2     = size(array,2)
   n3     = size(array,3)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -32) then
-     if (.not. allocated(arr)) allocate(arr(n1,n2,n3))
-     do k=1, n3
-     do j=1, n2
-        call ftgpvd(unit,group,fpixel,n1,nullval64,arr(:,j,k),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     do k=1, n3
-     do j=1, n2
-        call ftgpve(unit,group,fpixel,n1,nullval32,array(:,j,k),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-  endif
+  do k=1, n3
+  do j=1, n2
+     call ftgpve(unit,group,fpixel,n1,nullval32,array(:,j,k),ltemp,status)
+     fpixel = fpixel + n1
+  enddo
+  enddo
   end subroutine fits_read_3D_real32
 !--------------------
   subroutine fits_read_4D_real32(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpve, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real32), intent(out) :: array(:,:,:,:)
   integer,    intent(inout) :: status
 
   !--- local variables
   real(real32) :: nullval32
-  real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1, n2, n3, n4, j, k, l
-  character(len=72) :: comment
-  real(real64), allocatable :: arr(:,:,:,:)
+  integer  :: group=1, fpixel, n1, n2, n3, n4, j, k, l
 
   nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
-  nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array,1)
   n2     = size(array,2)
   n3     = size(array,3)
   n4     = size(array,4)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -32) then
-     if (.not. allocated(arr)) allocate(arr(n1,n2,n3,n4))
-     do l=1, n4
-     do k=1, n3
-     do j=1, n2
-        call ftgpvd(unit,group,fpixel,n1,nullval64,arr(:,j,k,l),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-     enddo
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     do l=1, n4
-     do k=1, n3
-     do j=1, n2
-        call ftgpve(unit,group,fpixel,n1,nullval32,array(:,j,k,l),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-     enddo
-  endif
+  do l=1, n4
+  do k=1, n3
+  do j=1, n2
+     call ftgpve(unit,group,fpixel,n1,nullval32,array(:,j,k,l),ltemp,status)
+     fpixel = fpixel + n1
+  enddo
+  enddo
+  enddo
   end subroutine fits_read_4D_real32
 !--------------------
   subroutine fits_read_1D_real64(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpvd, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real64), intent(out) :: array(:)
   integer,    intent(inout) :: status
 
   !--- local variables
-  real(real32) :: nullval32
   real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1
-  character(len=72) :: comment
-  real(real32), allocatable :: arr(:)
+  integer  :: group=1, fpixel, n1
 
-  nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
   nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -64) then
-     if (.not. allocated(arr)) allocate(arr(n1))
-     call ftgpve(unit,group,fpixel,n1,nullval32,arr,ltemp,status)
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     call ftgpvd(unit,group,fpixel,n1,nullval64,array,ltemp,status)
-  endif
+  call ftgpvd(unit,group,fpixel,n1,nullval64,array,ltemp,status)
   end subroutine fits_read_1D_real64
 !--------------------
   subroutine fits_read_2D_real64(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpvd, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real64), intent(out) :: array(:,:)
   integer,    intent(inout) :: status
 
   !--- local variables
-  real(real32) :: nullval32
   real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1, n2, j
-  character(len=72) :: comment
-  real(real32), allocatable :: arr(:,:)
+  integer  :: group=1, fpixel, n1, n2, j
 
-  nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
   nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array,1)
   n2     = size(array,2)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -64) then
-     if (.not. allocated(arr)) allocate(arr(n1,n2))
-     do j=1, n2
-        call ftgpve(unit,group,fpixel,n1,nullval32,arr(:,j),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     do j=1, n2
-        call ftgpvd(unit,group,fpixel,n1,nullval64,array(:,j),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-  endif
+  do j=1, n2
+     call ftgpvd(unit,group,fpixel,n1,nullval64,array(:,j),ltemp,status)
+     fpixel = fpixel + n1
+  enddo
   end subroutine fits_read_2D_real64
 !--------------------
   subroutine fits_read_3D_real64(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpvd, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real64), intent(out) :: array(:,:,:)
   integer,    intent(inout) :: status
 
   !--- local variables
-  real(real32) :: nullval32
   real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1, n2, n3, j, k
-  character(len=72) :: comment
-  real(real32), allocatable :: arr(:,:,:)
+  integer  :: group=1, fpixel, n1, n2, n3, j, k
 
-  nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
   nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array,1)
   n2     = size(array,2)
   n3     = size(array,3)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -64) then
-     if (.not. allocated(arr)) allocate(arr(n1,n2,n3))
-     do k=1, n3
-     do j=1, n2
-        call ftgpve(unit,group,fpixel,n1,nullval32,arr(:,j,k),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     do k=1, n3
-     do j=1, n2
-        call ftgpvd(unit,group,fpixel,n1,nullval64,array(:,j,k),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-  endif
+  do k=1, n3
+  do j=1, n2
+     call ftgpvd(unit,group,fpixel,n1,nullval64,array(:,j,k),ltemp,status)
+     fpixel = fpixel + n1
+  enddo
+  enddo
   end subroutine fits_read_3D_real64
 !--------------------
   subroutine fits_read_4D_real64(unit,array,status)
+  !--- CFITSIO converts any BITPIX (with BSCALE/BZERO) to the type of
+  !--- ftgpvd, so the image is read straight into array.
   integer,      intent(in)  :: unit
   real(real64), intent(out) :: array(:,:,:,:)
   integer,    intent(inout) :: status
 
   !--- local variables
-  real(real32) :: nullval32
   real(real64) :: nullval64
   logical  :: ltemp
-  integer  :: bitpix, group=1, fpixel, n1, n2, n3, n4, j, k, l
-  character(len=72) :: comment
-  real(real32), allocatable :: arr(:,:,:,:)
+  integer  :: group=1, fpixel, n1, n2, n3, n4, j, k, l
 
-  nullval32 = ieee_value(0.0_real32,ieee_quiet_nan)
   nullval64 = ieee_value(0.0_real64,ieee_quiet_nan)
   fpixel = 1
   n1     = size(array,1)
@@ -590,29 +500,14 @@ contains
   n3     = size(array,3)
   n4     = size(array,4)
 
-  call ftgkyj(unit,'bitpix',bitpix,comment,status)
-  if (bitpix /= -64) then
-     if (.not. allocated(arr)) allocate(arr(n1,n2,n3,n4))
-     do l=1, n4
-     do k=1, n3
-     do j=1, n2
-        call ftgpve(unit,group,fpixel,n1,nullval32,arr(:,j,k,l),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-     enddo
-     array = arr
-     if (allocated(arr)) deallocate(arr)
-  else
-     do l=1, n4
-     do k=1, n3
-     do j=1, n2
-        call ftgpvd(unit,group,fpixel,n1,nullval64,array(:,j,k,l),ltemp,status)
-        fpixel = fpixel + n1
-     enddo
-     enddo
-     enddo
-  endif
+  do l=1, n4
+  do k=1, n3
+  do j=1, n2
+     call ftgpvd(unit,group,fpixel,n1,nullval64,array(:,j,k,l),ltemp,status)
+     fpixel = fpixel + n1
+  enddo
+  enddo
+  enddo
   end subroutine fits_read_4D_real64
 !+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
   subroutine fits_append_1D_real32(unit,array,status,bitpix)

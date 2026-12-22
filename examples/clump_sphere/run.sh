@@ -7,6 +7,8 @@
 #   clump_basic     uniform random non-overlapping clump population
 #   clump_powerlaw  clumps with a centrally-concentrated dust-opacity profile
 #   clump_cone      biconical clump distribution
+#   clump_{basic,powerlaw,cone}_half  the three populations with clumps of half
+#                   the radius and twice the number; _half_n8: eight times the number
 #   clump_dustemis     Lucy radiation field and thermal dust emission
 #   clump_dustemis_bw  BW01 equilibrium dust temperature and absorbed power
 #
@@ -32,5 +34,9 @@ mpirun -np $NTHREADS $EXEC clump_giant.in
 mpirun -np $NTHREADS $EXEC clump_basic.in
 mpirun -np $NTHREADS $EXEC clump_powerlaw.in
 mpirun -np $NTHREADS $EXEC clump_cone.in
+for f in basic powerlaw cone; do
+   mpirun -np $NTHREADS $EXEC clump_${f}_half.in
+   mpirun -np $NTHREADS $EXEC clump_${f}_half_n8.in
+done
 mpirun -np "$NTHREADS" "$EXEC" clump_dustemis.in
 mpirun -np "$NTHREADS" "$EXEC" clump_dustemis_bw.in
