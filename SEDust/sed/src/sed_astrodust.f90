@@ -20,6 +20,10 @@ module sed_astrodust_mod
    ! recursion takes its upward rates from the bin-overlap integrals of
    ! Draine & Li (2001) on the incident field's significant support
    ! (p_sub.f90, calc_P).
+   !
+   ! This copy in MoCafe differs from the SEDust project: the 'heuristic'
+   ! solver sums the emission of the small grains through a table of the Planck
+   ! function (emission_table_prepare, _weights, _sum).
 
    use, intrinsic :: iso_fortran_env, only: int64
    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -331,6 +335,19 @@ module sed_astrodust_mod
    ! fixes alone reproduce dbdis to <1% per band. Kept as a toggle for
    ! experiments.
    logical, save :: gd_photon_cutoff = .false.
+
+   ! Planck function on a fixed grid of temperatures, uniform in ln T, for the
+   ! emission sum of the 'heuristic' solver (emission_table_prepare,
+   ! emission_table_weights, emission_table_sum).
+   integer, parameter :: EMIS_NODES   = 6     ! temperatures of one interpolation
+   integer, parameter :: EMIS_NLAM    = 32    ! wavelengths of one table block
+   real(wp), parameter :: EMIS_DLNT   = 0.0125_wp ! step in ln T
+   real(wp), allocatable, save :: emis_lam(:)       ! wavelengths of the table [um]
+   real(wp), allocatable, save :: emis_B(:,:,:)     ! B_lambda (EMIS_NLAM, temperature, block)
+   real(wp), save     :: emis_lnT1    = 0.0_wp      ! ln of the first temperature [K]
+   real(wp), save     :: emis_T_low   = 0.0_wp      ! grid range the table was built for [K]
+   real(wp), save     :: emis_T_high  = 0.0_wp
+   integer,  save     :: emis_nT      = 0           ! number of temperatures
    ! The model state, emission_bin_power_cutoff, and diagnostic sums below
    ! are shared module state. dust_emission is not reentrant: applications
    ! must serialize simultaneous calls from host OpenMP threads. Internal
@@ -1416,6 +1433,8 @@ contains
       integer  :: n_stoch, n_equil_eeq, n_equil_fail
       real(wp) :: Teq, EEQ, del, Tmin_n, Tmax_n, a_cm_qm
       real(wp) :: bin_power, power_cut
+      real(wp), allocatable :: emis_w(:,:)      ! (temperature, grain) weights of the table
+      integer,  allocatable :: emis_j1(:), emis_j2(:) ! temperatures used by each grain
       real(wp), allocatable :: spec(:), P(:), lnP(:)
       real(wp), allocatable :: T(:), H(:), kappB(:)
       real(wp), allocatable :: Jout_local(:), emission_qm(:)
@@ -1515,6 +1534,10 @@ contains
          Equil_prev = .false.
          n_stoch = 0; n_guard_resolve = 0
          allocate(spec(NLAM), P(NT), lnP(NT), T(NT), H(NT), kappB(NT))
+         if (.not. gd_photon_cutoff) call emission_table_prepare(lam, T_first(1), T_first(NT))
+         allocate(emis_w(max(emis_nT, 1), npop), emis_j1(npop), emis_j2(npop))
+         emis_j1 = 1
+         emis_j2 = 0
          del   = log(T_first(NT) / T_first(1))
 
          do ir = 1, npop
@@ -1605,6 +1628,11 @@ contains
                                                                 dn_pop(ir) * bin_power
                         cycle
                      end if
+                     if (.not. gd_photon_cutoff) then
+                        call emission_table_weights(T(ii), P(ii), emis_w(:, ir), &
+                                                    emis_j1(ir), emis_j2(ir))
+                        cycle
+                     end if
                      call calc_bbody(T(ii), lam, spec, emission_planck_grid)
                      if (gd_photon_cutoff) then
                         ! dbdis photon cutoff: a grain in bin ii cannot
@@ -1617,7 +1645,9 @@ contains
             end if
             Equil_prev = Equil
          end do
-         deallocate(spec, P, lnP, T, H, kappB)
+         if (.not. gd_photon_cutoff) &
+            call emission_table_sum(npop, dn_pop, Cabs_pop, emis_w, emis_j1, emis_j2, Jout)
+         deallocate(spec, P, lnP, T, H, kappB, emis_w, emis_j1, emis_j2)
          if (sed_verbose) write(*,'(a,i4,a,i4,a)') '   [heuristic: stoch=', n_stoch, &
             ' guard_resolves=', n_guard_resolve, ']'
 
@@ -1723,6 +1753,132 @@ contains
 
       end select
    end subroutine sed_grain_loop
+
+
+   subroutine emission_table_prepare(lam_um, T_low, T_high)
+      ! B_lambda(T_j) at ln T_j = emis_lnT1 + (j-1) EMIS_DLNT, covering T_low to
+      ! T_high with the extra temperatures that the interpolation needs outside.
+      ! Built once and kept while the wavelengths and the range stay the same.
+      ! The table is cut into blocks of EMIS_NLAM wavelengths, so that a block
+      ! stays in the cache while emission_table_sum goes through the grains.
+      real(wp), intent(in) :: lam_um(:)       ! [um]
+      real(wp), intent(in) :: T_low, T_high   ! [K]
+
+      type(planck_grid_t)   :: grid
+      real(wp), allocatable :: B(:)
+      integer :: n, j, ib, k1, k2
+      logical :: current
+
+      !$omp critical (sedust_emission_table)
+      n = size(lam_um)
+      current = .false.
+      if (allocated(emis_lam)) then
+         if (size(emis_lam) == n) current = all(emis_lam == lam_um) .and. &
+                                            emis_T_low == T_low .and. emis_T_high == T_high
+      end if
+
+      if (.not. current) then
+         if (allocated(emis_lam)) deallocate(emis_lam, emis_B)
+         emis_lnT1 = log(T_low) - (EMIS_NODES/2) * EMIS_DLNT
+         emis_nT   = ceiling(log(T_high / T_low) / EMIS_DLNT) + EMIS_NODES + 1
+         allocate(emis_B(EMIS_NLAM, emis_nT, (n + EMIS_NLAM - 1)/EMIS_NLAM), B(n))
+         emis_B = 0.0_wp
+         call prepare_planck_grid(lam_um, grid)
+         do j = 1, emis_nT
+            call calc_bbody(exp(emis_lnT1 + (j - 1) * EMIS_DLNT), lam_um, B, grid)
+            do ib = 1, size(emis_B, 3)
+               k1 = (ib - 1) * EMIS_NLAM + 1
+               k2 = min(ib * EMIS_NLAM, n)
+               emis_B(1:k2-k1+1, j, ib) = B(k1:k2)
+            end do
+         end do
+         emis_T_low  = T_low
+         emis_T_high = T_high
+         emis_lam    = lam_um
+      end if
+      !$omp end critical (sedust_emission_table)
+   end subroutine emission_table_prepare
+
+
+   pure subroutine emission_table_weights(T, weight, w, j1, j2)
+      ! Add weight * B_lambda(T) to a grain's sum over the table temperatures,
+      ! by Lagrange interpolation of B_lambda in ln T through EMIS_NODES
+      ! temperatures around T.  j1:j2 are the temperatures in use; w is set to
+      ! zero as the range grows.
+      real(wp), intent(in)    :: T, weight    ! [K], any unit
+      real(wp), intent(inout) :: w(:)
+      integer,  intent(inout) :: j1, j2
+
+      real(wp) :: s, c
+      integer  :: first, last, m, k
+
+      s     = (log(T) - emis_lnT1) / EMIS_DLNT + 1.0_wp
+      first = int(s) - EMIS_NODES/2 + 1
+      first = min(max(first, 1), size(w) - EMIS_NODES + 1)
+      last  = first + EMIS_NODES - 1
+
+      if (j2 < j1) then
+         w(first:last) = 0.0_wp
+         j1 = first
+         j2 = last
+      end if
+      if (first < j1) then
+         w(first:j1-1) = 0.0_wp
+         j1 = first
+      end if
+      if (last > j2) then
+         w(j2+1:last) = 0.0_wp
+         j2 = last
+      end if
+
+      do m = first, last
+         c = weight
+         do k = first, last
+            if (k /= m) c = c * (s - k) / (m - k)
+         end do
+         w(m) = w(m) + c
+      end do
+   end subroutine emission_table_weights
+
+
+   subroutine emission_table_sum(npop, dn_pop, Cabs_pop, w, j1, j2, Jout)
+      ! Jout(k) += sum_ir dn(ir) Cabs(k, ir) sum_j w(j, ir) B_lambda(k)(T_j).
+      integer,  intent(in)    :: npop
+      real(wp), intent(in)    :: dn_pop(:)              ! (npop)
+      real(wp), intent(in)    :: Cabs_pop(:,:)          ! (NLAM, npop)
+      real(wp), intent(in)    :: w(:,:)                 ! (temperature, npop)
+      integer,  intent(in)    :: j1(:), j2(:)           ! (npop)
+      real(wp), intent(inout) :: Jout(:)                ! (NLAM)
+
+      real(wp) :: S(EMIS_NLAM), S_out(EMIS_NLAM)
+      integer  :: ib, ir, j, k, k0, n, j4
+
+      do ib = 1, size(emis_B, 3)
+         k0 = (ib - 1) * EMIS_NLAM
+         n  = min(EMIS_NLAM, size(Jout) - k0)
+         S_out = 0.0_wp
+         do ir = 1, npop
+            if (j2(ir) < j1(ir)) cycle
+            S  = 0.0_wp
+            j4 = j1(ir) + 4 * ((j2(ir) - j1(ir) + 1) / 4)
+            do j = j1(ir), j4 - 1, 4
+               do k = 1, EMIS_NLAM
+                  S(k) = S(k) + w(j,  ir) * emis_B(k, j,   ib) + w(j+1, ir) * emis_B(k, j+1, ib) &
+                              + w(j+2,ir) * emis_B(k, j+2, ib) + w(j+3, ir) * emis_B(k, j+3, ib)
+               end do
+            end do
+            do j = j4, j2(ir)
+               do k = 1, EMIS_NLAM
+                  S(k) = S(k) + w(j, ir) * emis_B(k, j, ib)
+               end do
+            end do
+            do k = 1, n
+               S_out(k) = S_out(k) + dn_pop(ir) * Cabs_pop(k0+k, ir) * S(k)
+            end do
+         end do
+         Jout(k0+1:k0+n) = Jout(k0+1:k0+n) + S_out(1:n)
+      end do
+   end subroutine emission_table_sum
 
 
    ! =====================================================================
