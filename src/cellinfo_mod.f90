@@ -15,7 +15,7 @@ module cellinfo_mod
   public :: ncell_total, cell_id_of_photon, cell_rhokap, cell_volume, cell_center, &
             cell_random_position, cell_random_position_u, cell_center_photon, car_ijk
 
-  public :: write_grid_units, write_leaf_sizes, cell_of_row
+  public :: write_grid_units, write_leaf_sizes, cell_of_row, nrow_leaf_output
 
 contains
   subroutine write_grid_units(file, status)
@@ -41,14 +41,25 @@ contains
      call io_append_image(file,size_code,status,bitpix=-64)
      call io_put_keyword(file,'EXTNAME','TauRef','diameter extinction depth at lambda_ref',status)
   else if (par%grid_type == 'amr') then
-     allocate(size_code(amr_grid%nleaf))
-     do i = 1, amr_grid%nleaf
+     allocate(size_code(amr_grid%nrow))
+     do i = 1, amr_grid%nrow
         size_code(i) = 2.0_wp * amr_grid%ch(amr_grid%icell_of_leaf(cell_of_row(i)))
      enddo
      call io_append_image(file,size_code,status,bitpix=-64)
      call io_put_keyword(file,'EXTNAME','LeafSize','edge; V = (size DIST_CM)^3',status)
   endif
   end subroutine write_leaf_sizes
+
+  !---------------------------------------------------------------
+  !--- rows of an array of leaves or clumps in an output file: the leaves of
+  !--- the leaf file (those that fill its holes are not written), or the clumps.
+  integer function nrow_leaf_output() result(n)
+  if (par%grid_type == 'amr') then
+     n = amr_grid%nrow
+  else
+     n = int(N_clumps)
+  endif
+  end function nrow_leaf_output
 
   !---------------------------------------------------------------
   !--- cell written in a row of an array of leaves or clumps in an output

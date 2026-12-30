@@ -1,6 +1,6 @@
 # RAMSES dust-scattering example (dust-only AMR)
 
-Pipeline:  RAMSES output → generic AMR octree → MoCafe.
+From a RAMSES output to a generic AMR octree file, then MoCafe:
 
 ```
 python ../../python/AMR_grid/convert_ramses_to_generic.py \

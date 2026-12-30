@@ -133,6 +133,9 @@ public
      real(kind=wp), pointer :: yface(:)      => null()
      real(kind=wp), pointer :: zface(:)      => null()
      real(kind=wp), pointer :: rhokap(:,:,:) => null()
+     !--- rhokap as one array over the stored cells (the same memory), read by
+     !--- reflection_mod::cartesian_extinction
+     real(kind=wp), pointer, contiguous :: rhokap_cells(:) => null()
   end type grid_type
 
 ! input parameters

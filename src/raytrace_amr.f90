@@ -11,7 +11,8 @@ module raytrace_amr_mod
 ! Bound to the raytrace_to_tau / raytrace_to_edge procedure pointers for
 ! grid_type='amr'; scattering and peeling-off are SHARED with the Cartesian
 ! dust path (dust scattering is leaf-independent).  See
-! docs/MoCafe_amr.tex. The octree has open boundaries and no refinement gaps.
+! docs/MoCafe_amr.tex. The octree has open boundaries; the holes of the leaf
+! file are filled with leaves of an empty medium (zero opacity).
 !---------------------------------------------------------------------------
   use octree_mod
   use jtally_mod, only : jt_on, jt_first, jt_edge_cell, jt_step_cell

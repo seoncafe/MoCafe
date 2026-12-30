@@ -717,7 +717,7 @@ contains
   !---------------------------------------------------------------
   subroutine bw_write(grid)
   use iofile_mod
-  use cellinfo_mod, only: write_grid_units, write_leaf_sizes, cell_of_row
+  use cellinfo_mod, only: write_grid_units, write_leaf_sizes, cell_of_row, nrow_leaf_output
   use utility, only : get_base_name
   implicit none
   type(grid_type), intent(in) :: grid
@@ -725,7 +725,7 @@ contains
   character(len=:), allocatable :: filename
   real(kind=wp), allocatable :: Tmap(:,:,:), Amap(:,:,:), Tleaf(:), Aleaf(:), leafxyz(:,:)
   real(kind=wp) :: cx, cy, cz
-  integer :: ic, jc, q(3), i, j, k, status
+  integer :: ic, jc, q(3), i, j, k, status, nrow
   if (mpar%p_rank /= 0) return
   status = 0
   filename = trim(get_base_name(par%out_file))//'_bwdust'//trim(io_file_extension(par%file_format))
@@ -733,9 +733,11 @@ contains
   call io_open_new(file, trim(filename), status)
   if (status /= 0) error stop 'Cannot create output file '//trim(filename)
   if (par%grid_type == 'amr' .or. par%grid_type == 'clump') then
-     !--- the leaves in the order of the leaf file, or the clumps
-     allocate(Tleaf(ncell_tot), Aleaf(ncell_tot), leafxyz(ncell_tot,3))
-     do ic = 1, ncell_tot
+     !--- the leaves in the order of the leaf file (not those that fill its
+     !--- holes), or the clumps
+     nrow = nrow_leaf_output()
+     allocate(Tleaf(nrow), Aleaf(nrow), leafxyz(nrow,3))
+     do ic = 1, nrow
         jc = cell_of_row(ic)
         Tleaf(ic) = cell_T(jc)
         Aleaf(ic) = cell_A(jc)

@@ -10,7 +10,7 @@ module mochii_grid_mod
   use memory_mod
   use physics_amr_mod, only: laursen09_ndust
   use read_generic_amr_mod, only: generic_amr_read
-  use reflection_mod, only: reflection_grid, reflected_axis
+  use reflection_mod, only: reflection_grid, reflected_axis, point_extinction_cells
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
@@ -123,10 +123,12 @@ contains
           if(abs(extent(1)*2._wp**(-levels(il))-leaf_size(il))>1.e-10_wp*leaf_size(il)) &
                error stop 'MoCHII leaf size is not an integer AMR level'
        enddo
-       ! amr_build_tree refuses holes and overlapping leaves.  The leaves are
-       ! in Morton order: row_of_leaf(il) is the row of leaf il in the table.
+       ! amr_build_tree refuses overlapping leaves.  The leaves are in Morton
+       ! order: row_of_leaf(il) is the row of leaf il in the table.
        call amr_build_tree(position(1,:),position(2,:),position(3,:),levels,n, &
             -par%xmax,par%xmax,-par%ymax,par%ymax,-par%zmax,par%zmax,row_of_leaf)
+       ! The MoCHII leaves must fill the box: no leaf was added to fill a hole.
+       if(amr_grid%nleaf/=n) error stop 'Incomplete MoCHII AMR domain'
        if(.not.allocated(row_of_leaf)) row_of_leaf=[(il,il=1,n)]
        do il=1,n
           ic=amr_grid%icell_of_leaf(il)
@@ -199,6 +201,7 @@ contains
     call create_shared_mem(grid%yface,[grid%ny+1])
     call create_shared_mem(grid%zface,[grid%nz+1])
     call create_shared_mem(grid%rhokap,shape)
+    call point_extinction_cells(grid)
     if(mpar%h_rank==0) then
        grid%xface=[(grid%xmin+(i-1)*grid%dx,i=1,grid%nx+1)]
        grid%yface=[(grid%ymin+(i-1)*grid%dy,i=1,grid%ny+1)]

@@ -562,7 +562,7 @@ contains
   use mpi
   use sed_mod,    only : sed_nlam, sed_wave, sed_dwave, sed_sext
   use iofile_mod
-  use cellinfo_mod, only: write_grid_units, write_leaf_sizes, cell_of_row
+  use cellinfo_mod, only: write_grid_units, write_leaf_sizes, cell_of_row, nrow_leaf_output
   use utility,    only : get_base_name
   implicit none
   type(grid_type), intent(in) :: grid
@@ -573,7 +573,7 @@ contains
   real(kind=wp), allocatable :: dust_image(:,:,:)     ! (nxim,nyim,nl) surface brightness, observer 1
   real(kind=wp), allocatable :: Tcube(:,:,:), Lcube(:,:,:), Tleaf(:), Lleaf(:), leafxyz(:,:)
   real(kind=wp) :: tau, r2, atten, wcell, vdet(3), r, cx, cy, cz, upt(3)
-  integer :: nl_mc, ic, ipc, q(3), i, j, k, il, kobs, ierr, status, ix, iy, npt, jp
+  integer :: nl_mc, ic, ipc, q(3), i, j, k, il, kobs, ierr, status, ix, iy, npt, jp, nrow
   logical :: is_leaf, is_clump
 
   nl_mc = sed_nlam
@@ -676,11 +676,13 @@ contains
   call io_append_image(file, sed_dwave, status, bitpix=-64)
   call io_put_keyword(file,'EXTNAME','Dwavelength','bin widths [um]',status)
   !--- T and L maps of each cell: Cartesian cube (nx,ny,nz), or arrays over
-  !--- the leaves (AMR, in the order of the leaf file) or the clumps.
+  !--- the leaves (AMR, in the order of the leaf file; the leaves that fill
+  !--- its holes are not written) or the clumps.
   is_leaf = trim(par%grid_type) == 'amr' .or. is_clump
   if (is_leaf) then
-     allocate(Tleaf(ncell_tot), Lleaf(ncell_tot), leafxyz(ncell_tot,3))
-     do ipc = 1, ncell_tot
+     nrow = nrow_leaf_output()
+     allocate(Tleaf(nrow), Lleaf(nrow), leafxyz(nrow,3))
+     do ipc = 1, nrow
         ic = cell_of_row(ipc)
         Tleaf(ipc) = cell_Teq(ic)
         Lleaf(ipc) = cell_Lemit(ic)

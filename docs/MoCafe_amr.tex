@@ -57,15 +57,19 @@ MoCHII\_v1.20).
 \texttt{amr\_build\_tree} inserts each leaf from the root, creating internal
 nodes as needed, so the flat arrays of leaf positions and levels reconstruct
 the full tree (\texttt{children(8,:)}, cell centers / half-widths, and the
-leaf$\leftrightarrow$cell maps).  A leaf list whose leaves do not fill the box
-or overlap is refused, and so is one with levels outside 0--21 (the depth that
-a 64-bit Morton number holds).  The cells are then numbered depth first, the
+leaf$\leftrightarrow$cell maps).  A leaf list whose leaves overlap is
+refused, and so is one with levels outside 0--21 (the depth that a 64-bit
+Morton number holds).  The leaves need not fill the box: each missing child
+of a divided cell (a hole of the leaf file) becomes a leaf of an empty medium,
+with zero opacity, so that the tree is complete.  These leaves are numbered
+after those of the file.  The cells are then numbered depth first, the
 children of a cell in the order of their octants, so the leaves are in Morton
 order whatever the order of the leaf file; \texttt{amr\_build\_tree} returns
 \texttt{row\_of\_leaf}, by which the caller puts the columns of the file
 (nH, metallicity, xHI, ndust) in that order.  The output files keep the order
 of the leaf file: \texttt{leaf\_of\_row} (\texttt{cellinfo\_mod::cell\_of\_row})
-gives the leaf of each row.  The tree arrays and the opacity of each leaf live
+gives the leaf of each row, and the leaves that fill the holes are not
+written.  The tree arrays and the opacity of each leaf live
 in MPI-3 shared memory (one copy per node).
 
 \paragraph{Leaf table.}

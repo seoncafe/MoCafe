@@ -141,7 +141,7 @@ contains
   subroutine jtally_write(grid)
   use sed_mod,      only : sed_nlam, sed_wave, sed_dwave, sed_cext_ref
   use cellinfo_mod, only : cell_rhokap, cell_volume, cell_center, car_ijk, write_leaf_sizes, &
-                           cell_of_row
+                           cell_of_row, nrow_leaf_output
   use iofile_mod
   use utility,      only : get_base_name
   implicit none
@@ -151,7 +151,7 @@ contains
   real(kind=wp), allocatable :: jbol(:), jcube(:,:,:,:), jbolc(:,:,:), leafxyz(:,:)
   real(kind=wp), allocatable :: jrow(:,:), jbolrow(:)     ! J of the leaves in the order of the file
   real(kind=wp) :: fac, eabs_A, eabs_B, rhk, cx, cy, cz
-  integer :: status, il, ic, jc, i, j, k, q(3)
+  integer :: status, il, ic, jc, i, j, k, q(3), nrow
   logical :: is_leaf
 
   if (mpar%p_rank /= 0 .or. .not. associated(jt_sum)) return
@@ -188,10 +188,12 @@ contains
   if (status /= 0) error stop 'Cannot create output file '//trim(filename)
 
   if (is_leaf) then
-     !--- AMR: write the J_lambda(nlam,nleaf), J_bol, and leaf x,y,z, in the
-     !--- order of the leaf file (cellinfo_mod::cell_of_row).
-     allocate(jrow(sed_nlam,jt_ncell), jbolrow(jt_ncell), leafxyz(jt_ncell,3))
-     do ic = 1, jt_ncell
+     !--- AMR or clumps: write the J_lambda(nlam,nrow), J_bol, and x,y,z of the
+     !--- leaves in the order of the leaf file (cellinfo_mod::cell_of_row), or
+     !--- of the clumps.  The leaves that fill the holes of the file are not written.
+     nrow = nrow_leaf_output()
+     allocate(jrow(sed_nlam,nrow), jbolrow(nrow), leafxyz(nrow,3))
+     do ic = 1, nrow
         jc = cell_of_row(ic)
         jrow(:,ic)  = jt_sum(:,jc)
         jbolrow(ic) = jbol(jc)

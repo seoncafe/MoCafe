@@ -1,6 +1,7 @@
 module grid_mod
   use define
-  use reflection_mod, only: reflection_grid, input_shape, transport_shape, reflected_axis, fundamental_ijk, cell_images
+  use reflection_mod, only: reflection_grid, input_shape, transport_shape, reflected_axis, fundamental_ijk, cell_images, &
+                            point_extinction_cells
   use utility
   use memory_mod
   !use read_mod
@@ -77,6 +78,7 @@ contains
 
   ! allocate shared memories for rhokap
   call create_shared_mem(grid%rhokap, input_shape)
+  call point_extinction_cells(grid)
   if (mpar%h_rank == 0) then
      grid%rhokap(:,:,:) = 0.0_wp
   endif
@@ -281,6 +283,7 @@ contains
   integer :: ierr
 
   call destroy_shared_mem_all()
+  nullify(grid%rhokap_cells)
   end subroutine grid_destroy
   !=================================================
 end module grid_mod
