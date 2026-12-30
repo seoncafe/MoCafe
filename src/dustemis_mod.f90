@@ -562,7 +562,7 @@ contains
   use mpi
   use sed_mod,    only : sed_nlam, sed_wave, sed_dwave, sed_sext
   use iofile_mod
-  use cellinfo_mod, only: write_grid_units, write_leaf_sizes
+  use cellinfo_mod, only: write_grid_units, write_leaf_sizes, cell_of_row
   use utility,    only : get_base_name
   implicit none
   type(grid_type), intent(in) :: grid
@@ -675,15 +675,17 @@ contains
   call io_put_keyword(file,'EXTNAME','Wavelength','bin centers [um]',status)
   call io_append_image(file, sed_dwave, status, bitpix=-64)
   call io_put_keyword(file,'EXTNAME','Dwavelength','bin widths [um]',status)
-  !--- T and L maps of each cell: Cartesian cube (nx,ny,nz), or arrays indexed
-  !--- by leaf (AMR) or by clump.
+  !--- T and L maps of each cell: Cartesian cube (nx,ny,nz), or arrays over
+  !--- the leaves (AMR, in the order of the leaf file) or the clumps.
   is_leaf = trim(par%grid_type) == 'amr' .or. is_clump
   if (is_leaf) then
      allocate(Tleaf(ncell_tot), Lleaf(ncell_tot), leafxyz(ncell_tot,3))
-     do ic = 1, ncell_tot
-        Tleaf(ic) = cell_Teq(ic);  Lleaf(ic) = cell_Lemit(ic)
+     do ipc = 1, ncell_tot
+        ic = cell_of_row(ipc)
+        Tleaf(ipc) = cell_Teq(ic)
+        Lleaf(ipc) = cell_Lemit(ic)
         call cell_center(grid, ic, cx, cy, cz)
-        leafxyz(ic,1) = cx;  leafxyz(ic,2) = cy;  leafxyz(ic,3) = cz
+        leafxyz(ipc,:) = [cx, cy, cz]
      enddo
      call io_append_image(file, Tleaf, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Tdust','dust temperature of each leaf or clump [K]',status)

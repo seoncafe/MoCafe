@@ -717,7 +717,7 @@ contains
   !---------------------------------------------------------------
   subroutine bw_write(grid)
   use iofile_mod
-  use cellinfo_mod, only: write_grid_units, write_leaf_sizes
+  use cellinfo_mod, only: write_grid_units, write_leaf_sizes, cell_of_row
   use utility, only : get_base_name
   implicit none
   type(grid_type), intent(in) :: grid
@@ -725,7 +725,7 @@ contains
   character(len=:), allocatable :: filename
   real(kind=wp), allocatable :: Tmap(:,:,:), Amap(:,:,:), Tleaf(:), Aleaf(:), leafxyz(:,:)
   real(kind=wp) :: cx, cy, cz
-  integer :: ic, q(3), i, j, k, status
+  integer :: ic, jc, q(3), i, j, k, status
   if (mpar%p_rank /= 0) return
   status = 0
   filename = trim(get_base_name(par%out_file))//'_bwdust'//trim(io_file_extension(par%file_format))
@@ -733,11 +733,14 @@ contains
   call io_open_new(file, trim(filename), status)
   if (status /= 0) error stop 'Cannot create output file '//trim(filename)
   if (par%grid_type == 'amr' .or. par%grid_type == 'clump') then
+     !--- the leaves in the order of the leaf file, or the clumps
      allocate(Tleaf(ncell_tot), Aleaf(ncell_tot), leafxyz(ncell_tot,3))
      do ic = 1, ncell_tot
-        Tleaf(ic) = cell_T(ic);  Aleaf(ic) = cell_A(ic)
-        call cell_center(grid, ic, cx, cy, cz)
-        leafxyz(ic,1) = cx;  leafxyz(ic,2) = cy;  leafxyz(ic,3) = cz
+        jc = cell_of_row(ic)
+        Tleaf(ic) = cell_T(jc)
+        Aleaf(ic) = cell_A(jc)
+        call cell_center(grid, jc, cx, cy, cz)
+        leafxyz(ic,:) = [cx, cy, cz]
      enddo
      call io_append_image(file, Tleaf, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','Tdust','equilibrium dust temperature [K] per leaf (B&W 2001)',status)

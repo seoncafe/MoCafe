@@ -140,7 +140,8 @@ contains
   !--- tally (A) against the independent event counter (B).
   subroutine jtally_write(grid)
   use sed_mod,      only : sed_nlam, sed_wave, sed_dwave, sed_cext_ref
-  use cellinfo_mod, only : cell_rhokap, cell_volume, cell_center, car_ijk, write_leaf_sizes
+  use cellinfo_mod, only : cell_rhokap, cell_volume, cell_center, car_ijk, write_leaf_sizes, &
+                           cell_of_row
   use iofile_mod
   use utility,      only : get_base_name
   implicit none
@@ -148,8 +149,9 @@ contains
   type(io_file_type) :: file
   character(len=:), allocatable :: filename
   real(kind=wp), allocatable :: jbol(:), jcube(:,:,:,:), jbolc(:,:,:), leafxyz(:,:)
+  real(kind=wp), allocatable :: jrow(:,:), jbolrow(:)     ! J of the leaves in the order of the file
   real(kind=wp) :: fac, eabs_A, eabs_B, rhk, cx, cy, cz
-  integer :: status, il, ic, i, j, k, q(3)
+  integer :: status, il, ic, jc, i, j, k, q(3)
   logical :: is_leaf
 
   if (mpar%p_rank /= 0 .or. .not. associated(jt_sum)) return
@@ -186,22 +188,26 @@ contains
   if (status /= 0) error stop 'Cannot create output file '//trim(filename)
 
   if (is_leaf) then
-     !--- AMR: write the J_lambda(nlam,nleaf), J_bol, and leaf x,y,z.
-     call io_append_image(file, jt_sum, status, bitpix=-64)
+     !--- AMR: write the J_lambda(nlam,nleaf), J_bol, and leaf x,y,z, in the
+     !--- order of the leaf file (cellinfo_mod::cell_of_row).
+     allocate(jrow(sed_nlam,jt_ncell), jbolrow(jt_ncell), leafxyz(jt_ncell,3))
+     do ic = 1, jt_ncell
+        jc = cell_of_row(ic)
+        jrow(:,ic)  = jt_sum(:,jc)
+        jbolrow(ic) = jbol(jc)
+        call cell_center(grid, jc, cx, cy, cz)
+        leafxyz(ic,:) = [cx, cy, cz]
+     enddo
+     call io_append_image(file, jrow, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','J_lambda','J(lambda,leaf) mean intensity',status)
      call io_put_keyword(file,'J_UNIT','luminosity/dist_cm^2/um/sr','J_lambda unit',status)
      call write_jlam_keys(file, sed_cext_ref, eabs_A, eabs_B)
-     call io_append_image(file, jbol, status, bitpix=-64)
+     call io_append_image(file, jbolrow, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','J_bol','wavelength-integrated J per leaf',status)
-     allocate(leafxyz(jt_ncell,3))
-     do ic = 1, jt_ncell
-        call cell_center(grid, ic, cx, cy, cz)
-        leafxyz(ic,1) = cx;  leafxyz(ic,2) = cy;  leafxyz(ic,3) = cz
-     enddo
      call io_append_image(file, leafxyz, status, bitpix=-64)
      call io_put_keyword(file,'EXTNAME','LeafXYZ','leaf center x,y,z (code units)',status)
      call write_leaf_sizes(file,status)
-     deallocate(leafxyz)
+     deallocate(jrow, jbolrow, leafxyz)
   else
      !--- Cartesian: reshape to the (nlam,nx,ny,nz) cube for backward-compatible output.
      allocate(jcube(sed_nlam,input_shape(1),input_shape(2),input_shape(3)), jbolc(input_shape(1),input_shape(2),input_shape(3)))

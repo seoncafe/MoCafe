@@ -51,7 +51,7 @@ contains
     real(wp),intent(in) :: xyz(:,:),leaf_size(:),nh(:),xhi(:),xhii(:)
     real(wp),intent(in) :: reference_cext
     real(wp),allocatable :: position(:,:),x0(:),metal(:),ndust(:),opacity(:)
-    integer,allocatable :: levels(:),seen(:)
+    integer,allocatable :: levels(:),seen(:),row_of_leaf(:)
     real(wp) :: lower(3),upper(3),extent(3),spacing,level_real,scale,tolerance
     real(wp) :: target_pole,target_homogeneous
     integer :: n,il,ic,q(3),shape(3),axis,ierr
@@ -123,25 +123,18 @@ contains
           if(abs(extent(1)*2._wp**(-levels(il))-leaf_size(il))>1.e-10_wp*leaf_size(il)) &
                error stop 'MoCHII leaf size is not an integer AMR level'
        enddo
+       ! amr_build_tree refuses holes and overlapping leaves.  The leaves are
+       ! in Morton order: row_of_leaf(il) is the row of leaf il in the table.
        call amr_build_tree(position(1,:),position(2,:),position(3,:),levels,n, &
-            -par%xmax,par%xmax,-par%ymax,par%ymax,-par%zmax,par%zmax)
-       ! Check every octree node: there must be no overlapping leaves or holes.
-       do ic=1,amr_grid%ncells
-          if(amr_grid%ileaf(ic)>0) then
-             if(any(amr_grid%children(:,ic)/=0)) error stop 'Overlapping MoCHII AMR leaves'
-          else
-             if(any(amr_grid%children(:,ic)==0)) error stop 'Incomplete MoCHII AMR domain'
-          endif
-       enddo
+            -par%xmax,par%xmax,-par%ymax,par%ymax,-par%zmax,par%zmax,row_of_leaf)
+       if(.not.allocated(row_of_leaf)) row_of_leaf=[(il,il=1,n)]
        do il=1,n
           ic=amr_grid%icell_of_leaf(il)
-          if(amr_grid%ileaf(ic)/=il) error stop 'Duplicate MoCHII AMR leaf'
-          if(any(abs(position(:,il)-[amr_grid%cx(ic),amr_grid%cy(ic),amr_grid%cz(ic)]) &
-               >1.e-10_wp*leaf_size(il))) error stop 'MoCHII AMR center is off its cell lattice'
+          if(any(abs(position(:,row_of_leaf(il))-[amr_grid%cx(ic),amr_grid%cy(ic),amr_grid%cz(ic)]) &
+               >1.e-10_wp*leaf_size(row_of_leaf(il)))) error stop 'MoCHII AMR center is off its cell lattice'
        enddo
-       call amr_build_neighbors
        call amr_alloc_phys()
-       if(mpar%h_rank==0) amr_grid%rhokap=opacity
+       if(mpar%h_rank==0) amr_grid%rhokap=opacity(row_of_leaf)
        ! Observer coordinates need a small Cartesian box, without a second
        ! density initialization or optical-depth normalization.
        shape=[2,2,2]

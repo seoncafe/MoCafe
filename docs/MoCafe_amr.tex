@@ -24,7 +24,8 @@ Cartesian density grid with an adaptive octree read from a generic AMR file
 Illustris-TNG converters.  The octree routines are ported from LaRT but
 stripped to grey dust radiative transfer: each leaf carries a single dust
 opacity $\kappa(il)$ (extinction per unit code length), and the photon walks
-the tree via a precomputed face-neighbor table.  Because dust scattering is
+from leaf to leaf with the incremental face distances of Amanatides \& Woo and
+the Morton numbers of the cells.  Because dust scattering is
 leaf-independent, the scattering and peeling-off physics are shared verbatim
 with the Cartesian path; only the optical-depth integration (the raytrace)
 is octree-specific.  This memo records the file schema, the octree build and
@@ -48,32 +49,51 @@ format compatibility but are ignored by the dust-only transport.)
 \texttt{amr\_type = 'ramses'} is rejected with a pointer to the Python
 converter --- MoCafe reads only the generic format.
 
-\section{Octree: build, neighbors, traversal}
+\section{Octree: build, leaf table, ray walk}
+The build and the walk follow MoCHII (\texttt{octree\_mod.f90} of
+MoCHII\_v1.20).
+
 \paragraph{Build.}
 \texttt{amr\_build\_tree} inserts each leaf from the root, creating internal
 nodes as needed, so the flat arrays of leaf positions and levels reconstruct
-the full tree (\texttt{parent}, \texttt{children(8,:)}, \texttt{level},
-cell centers / half-widths, and the leaf$\leftrightarrow$cell maps).  The tree
-arrays and the opacity of each leaf live in MPI-3 shared memory (one copy per
-node).
+the full tree (\texttt{children(8,:)}, cell centers / half-widths, and the
+leaf$\leftrightarrow$cell maps).  A leaf list whose leaves do not fill the box
+or overlap is refused, and so is one with levels outside 0--21 (the depth that
+a 64-bit Morton number holds).  The cells are then numbered depth first, the
+children of a cell in the order of their octants, so the leaves are in Morton
+order whatever the order of the leaf file; \texttt{amr\_build\_tree} returns
+\texttt{row\_of\_leaf}, by which the caller puts the columns of the file
+(nH, metallicity, xHI, ndust) in that order.  The output files keep the order
+of the leaf file: \texttt{leaf\_of\_row} (\texttt{cellinfo\_mod::cell\_of\_row})
+gives the leaf of each row.  The tree arrays and the opacity of each leaf live
+in MPI-3 shared memory (one copy per node).
 
-\paragraph{Neighbor table.}
-\texttt{amr\_build\_neighbors} precomputes, for every cell, the same-level
-face neighbor in each of the six directions ($+x,-x,+y,-y,+z,-z$) by querying
-the tree one cell-width past the face; ancestor returns (refinement gaps) are
-marked as ``no neighbor.''  This makes each boundary crossing $O(1)$ instead
-of an $O(\log N)$ descent from the root.
+\paragraph{Leaf table.}
+\texttt{leaf\_table(8,nleaf)} holds, for each leaf, what lies behind each of
+its six faces ($+x,-x,+y,-y,+z,-z$): the leaf there if it is as large as this
+leaf or larger, minus the tree cell of the size of this leaf if that cell is
+divided further, or 0 at the face of the box.  Row 7 is the level of the leaf
+and row 8 the exponent $m$ of the largest tree cell that holds the leaf and
+consists of $8^m$ leaves of its size.
 
-\paragraph{Cell exit and next leaf.}
-\texttt{amr\_cell\_exit} returns the distance to the nearest face of the
-current leaf and the face index.  \texttt{amr\_next\_leaf} then follows the
-neighbor pointer and descends into the destination subtree using the two
-transverse sub-octant bits from the crossing point and the normal bit fixed
-\emph{topologically} from the face index (so a photon sitting exactly on a
-face is routed without an $\varepsilon$ nudge).  For a space-filling octree
-this finds the entered leaf in $O(1)$; a return of $0$ means the photon left
-the box (or hit a reflective / periodic boundary, handled per
-\texttt{par\%xyz\_symmetry} / \texttt{par\%xy\_periodic}).
+\paragraph{Ray walk.}
+\texttt{ray\_walk\_start} sets, on each axis, the path length \texttt{t\_face}
+to the next cell face and the path length \texttt{dt\_cell} across a cell
+(Amanatides \& Woo 1987); the face coordinates are computed from the center of
+the box, so the two cells on either side of a face see the same number.  At
+each crossing (\texttt{ray\_walk\_segment}, \texttt{ray\_walk\_cross}) the
+axis with the smallest \texttt{t\_face} is crossed and \texttt{t\_face}
+advances by \texttt{dt\_cell}.  Inside a cube of $8^m$ equal leaves the next
+leaf follows from the Morton number by a dilated-integer addition, and the
+leaf number changes by the same amount, so no table is read.  Elsewhere the
+next leaf is read from the leaf table; where the cell size changes,
+\texttt{t\_face}, \texttt{dt\_cell} and the Morton number go to the parent or
+to a child level by level, without reading cell geometry.  An axis with a
+direction cosine of 0 has no face ahead; at a divided cell its child follows
+from the position with the tie rule of \texttt{amr\_find\_leaf}.  A return of
+\texttt{ray\%il = 0} means the photon left the box; the octree has open
+boundaries (\texttt{read\_input} refuses \texttt{xy\_periodic},
+\texttt{xyz\_symmetry} and \texttt{z\_symmetry} for AMR).
 
 \section{Dust opacity and normalization}
 The grey dust opacity of each leaf is set, by \texttt{par\%dust\_density\_law}, to one of

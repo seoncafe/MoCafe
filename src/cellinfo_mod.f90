@@ -9,13 +9,13 @@ module cellinfo_mod
 !--- its Cartesian indices ('car') or its leaf index ('amr').
   use define
   use clump_mod, only: N_clumps, cl_radius, cl_x, cl_y, cl_z, cl_rhokap
-  use octree_mod, only : amr_grid
+  use octree_mod, only : amr_grid, leaf_of_row
   implicit none
   private
   public :: ncell_total, cell_id_of_photon, cell_rhokap, cell_volume, cell_center, &
             cell_random_position, cell_random_position_u, cell_center_photon, car_ijk
 
-  public :: write_grid_units, write_leaf_sizes
+  public :: write_grid_units, write_leaf_sizes, cell_of_row
 
 contains
   subroutine write_grid_units(file, status)
@@ -43,12 +43,26 @@ contains
   else if (par%grid_type == 'amr') then
      allocate(size_code(amr_grid%nleaf))
      do i = 1, amr_grid%nleaf
-        size_code(i) = 2.0_wp * amr_grid%ch(amr_grid%icell_of_leaf(i))
+        size_code(i) = 2.0_wp * amr_grid%ch(amr_grid%icell_of_leaf(cell_of_row(i)))
      enddo
      call io_append_image(file,size_code,status,bitpix=-64)
      call io_put_keyword(file,'EXTNAME','LeafSize','edge; V = (size DIST_CM)^3',status)
   endif
   end subroutine write_leaf_sizes
+
+  !---------------------------------------------------------------
+  !--- cell written in a row of an array of leaves or clumps in an output
+  !--- file.  The leaves of an octree are in Morton order in memory
+  !--- (octree_mod) and are written in the order of the leaf file; the
+  !--- clumps are written in their own order.  On rank 0 only.
+  integer function cell_of_row(row) result(ic)
+  integer, intent(in) :: row
+  if (par%grid_type == 'amr') then
+     ic = leaf_of_row(row)
+  else
+     ic = row
+  endif
+  end function cell_of_row
 
   !---------------------------------------------------------------
   integer function ncell_total(grid) result(n)

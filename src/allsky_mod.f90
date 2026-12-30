@@ -123,7 +123,8 @@ contains
   !--- from the holder of the start point; clipped to the domain sphere),
   !--- each capped at the segment length.
   function raytrace_tau_segment(x0, y0, z0, kx, ky, kz, seg, grid) result(tau)
-  use octree_mod, only : amr_grid, amr_find_leaf, amr_cell_exit, amr_next_leaf
+  use octree_mod, only : amr_grid, amr_find_leaf, ray_walk_type, ray_walk_start, &
+                         ray_walk_segment, ray_walk_cross
   use clump_mod,  only : active_set_at_point
   use raytrace_clump_mod, only : clump_depth_on_ray
   implicit none
@@ -147,21 +148,21 @@ contains
   !--- the segment length seg (event -> interior observer).
   if (trim(par%grid_type) == 'amr') then
      block
-       integer  :: il, ilcell, iface, il_new
-       real(kind=wp) :: t_exit
-       tau = 0.0_wp;  xp = x0;  yp = y0;  zp = z0;  d = 0.0_wp
-       il = amr_find_leaf(xp, yp, zp)
-       do while (il > 0)
-          ilcell = amr_grid%icell_of_leaf(il)
-          call amr_cell_exit(ilcell, xp, yp, zp, kx, ky, kz, t_exit, iface)
-          step = min(d+t_exit, seg) - d
-          if (step > 0.0_wp) tau = tau + step*amr_grid%rhokap(il)
-          if (d+t_exit >= seg) exit
-          d = d + t_exit
-          xp = xp + t_exit*kx;  yp = yp + t_exit*ky;  zp = zp + t_exit*kz
-          il_new = amr_next_leaf(ilcell, iface, xp, yp, zp)
-          if (il_new <= 0) exit
-          il = il_new
+       type(ray_walk_type) :: ray
+       integer       :: il
+       real(kind=wp) :: t_exit     ! path length from (x0,y0,z0) to the exit face of the leaf
+       tau = 0.0_wp
+       il  = amr_find_leaf(x0, y0, z0)
+       if (il <= 0) return
+       call ray_walk_start(ray, il, x0, y0, z0, kx, ky, kz)
+       do
+          call ray_walk_segment(ray, step)
+          t_exit = ray%t + step
+          step   = min(t_exit, seg) - ray%t
+          if (step > 0.0_wp) tau = tau + step*amr_grid%rhokap(ray%il)
+          if (t_exit >= seg) exit
+          call ray_walk_cross(ray)
+          if (ray%il <= 0) exit
        enddo
      end block
      return
