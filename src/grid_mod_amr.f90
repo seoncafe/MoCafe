@@ -79,7 +79,8 @@ contains
      write(*,'(a,a)')     ' AMR: dust_model = ', trim(par%dust_model)
   end if
 
-  !--- build the octree (shared memory).  The leaves are in Morton order
+  !--- build the octree (shared memory).  The leaves are in Morton order and
+  !--- the holes of the file are filled with leaves of an empty medium
   !--- (octree_mod): put the columns of the file in that order.
   call amr_build_tree(xleaf, yleaf, zleaf, lev, nleaf, &
                       -half, half, -half, half, -half, half, row_of_leaf)
@@ -94,7 +95,7 @@ contains
 
   !--- grey dust opacity of each leaf (h_rank=0 fills the shared array).
   if (mpar%h_rank == 0) then
-     do il = 1, nleaf
+     do il = 1, amr_grid%nleaf
         select case (trim(par%dust_model))
         case ('from_file')
            if (.not. have_ndust) then
@@ -135,7 +136,7 @@ contains
         if (taupole > 0.0_wp) opac_norm = par%taumax / taupole
      else if (par%tauhomo > 0.0_wp) then
         volsum = 0.0_wp;  kapsum = 0.0_wp
-        do il = 1, nleaf
+        do il = 1, amr_grid%nleaf
            vol = (2.0_wp * amr_grid%ch(amr_grid%icell_of_leaf(il)))**3
            if (amr_grid%rhokap(il) > 0.0_wp) then
               volsum = volsum + vol
@@ -148,7 +149,7 @@ contains
   end if
   call MPI_BCAST(opac_norm, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
   if (opac_norm /= 1.0_wp .and. mpar%h_rank == 0) then
-     do il = 1, nleaf
+     do il = 1, amr_grid%nleaf
         amr_grid%rhokap(il) = amr_grid%rhokap(il) * opac_norm
      end do
   end if
@@ -169,7 +170,7 @@ contains
   if (mpar%p_rank == 0) then
      taupole      = amr_pole_tau()
      volsum = 0.0_wp;  kapsum = 0.0_wp
-     do il = 1, nleaf
+     do il = 1, amr_grid%nleaf
         vol = (2.0_wp * amr_grid%ch(amr_grid%icell_of_leaf(il)))**3
         if (amr_grid%rhokap(il) > 0.0_wp) then
            volsum = volsum + vol
@@ -216,7 +217,8 @@ contains
   end function amr_pole_tau
 
   !=========================================================================
-  ! Put an array over the rows of the leaf file in the order of the leaves.
+  ! Put an array over the rows of the leaf file in the order of the leaves of
+  ! the tree.  A leaf that fills a hole (row 0) is an empty medium: 0.
   !=========================================================================
   subroutine put_in_leaf_order(values, row_of_leaf)
   implicit none
@@ -226,9 +228,13 @@ contains
   integer :: il
 
   if (.not. allocated(values)) return
-  allocate(ordered(size(values)))
-  do il = 1, size(values)
-     ordered(il) = values(row_of_leaf(il))
+  allocate(ordered(size(row_of_leaf)))
+  do il = 1, size(row_of_leaf)
+     if (row_of_leaf(il) > 0) then
+        ordered(il) = values(row_of_leaf(il))
+     else
+        ordered(il) = 0.0_wp
+     end if
   end do
   call move_alloc(ordered, values)
   end subroutine put_in_leaf_order
@@ -244,7 +250,9 @@ contains
   nullify(amr_grid%children, amr_grid%ileaf, amr_grid%icell_of_leaf, &
           amr_grid%cx, amr_grid%cy, amr_grid%cz, amr_grid%ch, &
           amr_grid%leaf_table, amr_grid%rhokap)
-  amr_grid%ncells = 0;  amr_grid%nleaf = 0
+  amr_grid%ncells = 0
+  amr_grid%nleaf  = 0
+  amr_grid%nrow   = 0
   end subroutine grid_destroy_amr
 
 end module grid_mod_amr

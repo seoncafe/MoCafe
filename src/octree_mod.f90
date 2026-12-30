@@ -11,9 +11,10 @@ module octree_mod
 !
 ! Each leaf carries a single grey dust opacity rhokap(il) (extinction per
 ! unit code length).  The cells are numbered depth first, so the leaves are
-! in Morton order whatever the order of the leaf file.  A ray goes from leaf
-! to leaf with ray_walk_start, ray_walk_segment and ray_walk_cross.  See
-! docs/MoCafe_amr.tex.
+! in Morton order whatever the order of the leaf file.  A part of the box
+! without leaves of the file (a hole) is filled with leaves of an empty medium
+! (zero opacity), so the tree has no holes.  A ray goes from leaf to leaf with
+! ray_walk_start, ray_walk_segment and ray_walk_cross.  See docs/MoCafe_amr.tex.
 !---------------------------------------------------------------------------
   use define
   use memory_mod
@@ -29,7 +30,8 @@ module octree_mod
 
     ! ------ octree structure ------
     integer  :: ncells   = 0
-    integer  :: nleaf    = 0
+    integer  :: nleaf    = 0      ! leaves of the tree: those of the leaf file and those that fill holes
+    integer  :: nrow     = 0      ! leaves of the leaf file (its rows)
     integer  :: levelmax = 0
 
     ! Arrays of size ncells (tree topology) -- shared memory
@@ -345,9 +347,10 @@ contains
     real(wp), intent(in) :: xleaf(nleaf), yleaf(nleaf), zleaf(nleaf)
     integer,  intent(in) :: leaf_level(nleaf)
     real(wp), intent(in) :: box_xmin, box_xmax, box_ymin, box_ymax, box_zmin, box_zmax
-    !--- row of the leaf list each leaf comes from; the caller puts its arrays
-    !--- over the leaves in this order.  Not allocated if the list is in Morton
-    !--- order, the order of the leaves in the tree.
+    !--- row of the leaf list each leaf of the tree comes from, 0 for a leaf
+    !--- that fills a hole; the caller puts its arrays over the leaves in this
+    !--- order (amr_grid%nleaf entries).  Not allocated if the list is in Morton
+    !--- order and has no hole: then the leaves of the tree are its rows.
     integer,  allocatable, intent(out) :: row_of_leaf(:)
 
     integer,  allocatable :: t_children(:,:), t_ileaf(:)
@@ -355,14 +358,15 @@ contains
     integer,  allocatable :: t_cell(:)          ! place in the t_ arrays of a cell of the grid
     integer,  allocatable :: t_number(:)        ! the inverse
     integer,  allocatable :: level_of_leaf(:)
-    integer  :: nstack, stack(8*MORTON_LEVELS)
+    integer  :: nstack, stack(8*MORTON_LEVELS), stack_level(8*MORTON_LEVELS)
+    integer  :: nfill              ! leaves that fill holes
     logical  :: in_order
     integer  :: ncells
     ! A doubled capacity can exceed the largest cell index.
     integer(int64) :: ncells_max
-    integer  :: nfaulty            ! cells that are not one leaf or eight cells
+    integer  :: nfaulty            ! leaves that overlap other leaves
     character(len=256) :: message
-    integer  :: il, icell, lev, ioct, nc, ix, iy, iz, ierr
+    integer  :: il, icell, lev, ioct, nc, ierr
 
     if (minval(leaf_level) < 0 .or. maxval(leaf_level) > MORTON_LEVELS) then
        write(message,'(a,i0,a,i0,a,i0,a)') &
@@ -406,56 +410,57 @@ contains
           if (xleaf(il) >= t_cx(icell)) ioct = ioct + 1
           if (yleaf(il) >= t_cy(icell)) ioct = ioct + 2
           if (zleaf(il) >= t_cz(icell)) ioct = ioct + 4
-          if (t_children(ioct, icell) == 0) then
-             ncells = ncells + 1
-             if (ncells > ncells_max) then
-                call grow_local_arrays(2_int64*ncells_max, ncells_max, &
-                                       t_children, t_ileaf, t_cx, t_cy, t_cz, t_ch)
-                ncells_max = size(t_ileaf, kind=int64)
-             end if
-             nc = ncells
-             t_children(:, nc) = 0
-             t_ileaf(nc)       = 0
-             t_ch(nc)          = t_ch(icell)*0.5_wp
-             ix = mod(ioct - 1, 2)
-             iy = mod((ioct - 1)/2, 2)
-             iz = (ioct - 1)/4
-             t_cx(nc) = t_cx(icell) + real(2*ix - 1, wp)*t_ch(nc)
-             t_cy(nc) = t_cy(icell) + real(2*iy - 1, wp)*t_ch(nc)
-             t_cz(nc) = t_cz(icell) + real(2*iz - 1, wp)*t_ch(nc)
-             t_children(ioct, icell) = nc
-          end if
+          if (t_children(ioct, icell) == 0) call add_child(icell, ioct)
           icell = t_children(ioct, icell)
        end do
        t_ileaf(icell) = il
     end do
 
-    !--- the leaves must fill the box and not overlap: every cell is one leaf
-    !--- or is divided into eight cells
+    !--- the leaves must not overlap: a cell holds at most one leaf, and a leaf
+    !--- is not divided
     nfaulty = nleaf - count(t_ileaf(1:ncells) > 0)
     do icell = 1, ncells
        if (t_ileaf(icell) > 0) then
           if (any(t_children(:,icell) /= 0)) nfaulty = nfaulty + 1
-       else
-          if (any(t_children(:,icell) == 0)) nfaulty = nfaulty + 1
        end if
     end do
     if (nfaulty > 0) then
-       write(message,'(a,i0,a)') 'The leaves of the octree must fill the box and must not '// &
-          'overlap: ', nfaulty, ' cells of the tree are empty in part or hold more than one leaf.'
+       write(message,'(a,i0,a)') 'The leaves of the octree must not overlap: ', nfaulty, &
+          ' cells of the tree hold more than one leaf.'
        call abort_octree(trim(message))
     end if
+
+    !--- fill the holes: a missing child of a divided cell becomes a leaf of its
+    !--- size, numbered after the rows of the file (an empty medium; the
+    !--- caller's arrays get row 0 there).  Every divided cell then has eight
+    !--- children.  The loop also visits the cells it adds, which are leaves.
+    nfill = 0
+    icell = 1
+    do while (icell <= ncells)
+       if (t_ileaf(icell) == 0) then
+          do ioct = 1, 8
+             if (t_children(ioct, icell) /= 0) cycle
+             call add_child(icell, ioct)
+             nfill           = nfill + 1
+             t_ileaf(ncells) = nleaf + nfill
+          end do
+       end if
+       icell = icell + 1
+    end do
 
     !--- number the cells from the root down, the children of a cell in the order
     !--- of their octants, each one followed by all cells within it.  The leaves
     !--- are then in Morton order.
-    allocate(t_cell(ncells), t_number(ncells), row_of_leaf(nleaf), level_of_leaf(nleaf))
-    nstack   = 1
-    stack(1) = 1
-    nc       = 0
-    il       = 0
+    allocate(t_cell(ncells), t_number(ncells), row_of_leaf(nleaf+nfill), &
+             level_of_leaf(nleaf+nfill))
+    nstack         = 1
+    stack(1)       = 1
+    stack_level(1) = 0
+    nc             = 0
+    il             = 0
     do while (nstack > 0)
        icell           = stack(nstack)
+       lev             = stack_level(nstack)
        nstack          = nstack - 1
        nc              = nc + 1
        t_cell(nc)      = icell
@@ -463,18 +468,23 @@ contains
        if (t_ileaf(icell) > 0) then
           il                = il + 1
           row_of_leaf(il)   = t_ileaf(icell)
-          level_of_leaf(il) = leaf_level(t_ileaf(icell))
+          if (t_ileaf(icell) > nleaf) row_of_leaf(il) = 0      ! fills a hole
+          level_of_leaf(il) = lev
        else
           do ioct = 8, 1, -1
-             nstack        = nstack + 1
-             stack(nstack) = t_children(ioct,icell)
+             nstack              = nstack + 1
+             stack(nstack)       = t_children(ioct,icell)
+             stack_level(nstack) = lev + 1
           end do
        end if
     end do
 
     amr_grid%ncells   = ncells
-    amr_grid%nleaf    = nleaf
+    amr_grid%nleaf    = nleaf + nfill
+    amr_grid%nrow     = nleaf
     amr_grid%levelmax = maxval(leaf_level)
+    if (mpar%p_rank == 0 .and. nfill > 0) write(*,'(a,i0,a)') &
+       ' AMR: ', nfill, ' leaves of an empty medium fill the holes of the leaf file'
 
     call create_shared_mem(amr_grid%children,      [8, ncells])
     call create_shared_mem(amr_grid%ileaf,         [ncells])
@@ -482,8 +492,8 @@ contains
     call create_shared_mem(amr_grid%cy,            [ncells])
     call create_shared_mem(amr_grid%cz,            [ncells])
     call create_shared_mem(amr_grid%ch,            [ncells])
-    call create_shared_mem(amr_grid%icell_of_leaf, [nleaf])
-    call create_shared_mem(amr_grid%leaf_table,    [8, nleaf])
+    call create_shared_mem(amr_grid%icell_of_leaf, [amr_grid%nleaf])
+    call create_shared_mem(amr_grid%leaf_table,    [8, amr_grid%nleaf])
 
     if (mpar%h_rank == 0) then
        il = 0
@@ -509,12 +519,37 @@ contains
 
     deallocate(t_children, t_ileaf, t_cx, t_cy, t_cz, t_ch, t_cell, t_number, level_of_leaf)
 
-    !--- a leaf list in Morton order needs no exchange of rows
-    in_order = .true.
+    !--- a leaf list in Morton order without holes needs no exchange of rows
+    in_order = nfill == 0
     do il = 1, nleaf
        if (row_of_leaf(il) /= il) in_order = .false.
     end do
     if (in_order) deallocate(row_of_leaf)
+  contains
+
+    !--- add the child ioct (1-8) of cell icell of the tree being built
+    subroutine add_child(icell, ioct)
+      integer, intent(in) :: icell, ioct
+      integer :: nc, ix, iy, iz
+
+      ncells = ncells + 1
+      if (ncells > ncells_max) then
+         call grow_local_arrays(2_int64*ncells_max, ncells_max, &
+                                t_children, t_ileaf, t_cx, t_cy, t_cz, t_ch)
+         ncells_max = size(t_ileaf, kind=int64)
+      end if
+      nc = ncells
+      t_children(:, nc) = 0
+      t_ileaf(nc)       = 0
+      t_ch(nc)          = t_ch(icell)*0.5_wp
+      ix = mod(ioct - 1, 2)
+      iy = mod((ioct - 1)/2, 2)
+      iz = (ioct - 1)/4
+      t_cx(nc) = t_cx(icell) + real(2*ix - 1, wp)*t_ch(nc)
+      t_cy(nc) = t_cy(icell) + real(2*iy - 1, wp)*t_ch(nc)
+      t_cz(nc) = t_cz(icell) + real(2*iz - 1, wp)*t_ch(nc)
+      t_children(ioct, icell) = nc
+    end subroutine add_child
   end subroutine amr_build_tree
 
   !=========================================================================

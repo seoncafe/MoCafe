@@ -12,8 +12,8 @@ module raytrace_amr_mod
 ! grid_type='amr'; scattering and peeling-off are SHARED with the Cartesian
 ! dust path (dust scattering is leaf-independent).  See
 ! docs/MoCafe_amr.tex.  All six faces of the box are open (read_input rejects
-! xy_periodic, xyz_symmetry and z_symmetry for AMR), and the octree has no
-! refinement gaps (amr_build_tree refuses them).
+! xy_periodic, xyz_symmetry and z_symmetry for AMR), and the holes of the leaf
+! file are filled with leaves of an empty medium (zero opacity).
 !---------------------------------------------------------------------------
   use octree_mod
   implicit none
