@@ -1,0 +1,187 @@
+%% MoCafe — AMR octree dust grid (dust-only).
+%% Author: Kwang-Il Seon
+%% Written 2026-05-30 for kiseon_memo.cls.
+\documentclass[english,a4paper]{kiseon_memo}
+\synctex=1
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{microtype}
+
+\newcommand{\rd}{\mathrm{d}}
+\newcommand{\ee}{\mathrm{e}}
+
+\begin{document}
+
+\title{The AMR Octree Dust Grid in MoCafe}
+\author{Kwang-Il Seon}
+\date{2026-05-30}
+\maketitle
+
+\begin{abstract}
+MoCafe's AMR mode (\texttt{par\%grid\_type = 'amr'}) replaces the uniform
+Cartesian density grid with an adaptive octree read from a generic AMR file
+(FITS / HDF5 / text) produced by the Python builders or by RAMSES /
+Illustris-TNG converters.  The octree routines are ported from LaRT but
+stripped to grey dust radiative transfer: each leaf carries a single dust
+opacity $\kappa(il)$ (extinction per unit code length), and the photon walks
+from leaf to leaf with the incremental face distances of Amanatides \& Woo and
+the Morton numbers of the cells.  Because dust scattering is
+leaf-independent, the scattering and peeling-off physics are shared verbatim
+with the Cartesian path; only the optical-depth integration (the raytrace)
+is octree-specific.  This memo records the file schema, the octree build and
+traversal, the dust-opacity models and normalization, and the validation
+against a homogeneous sphere.
+\end{abstract}
+
+\section{Model and file schema}
+The domain is a cube $[-L/2,L/2]^3$ (recentred on the origin) partitioned by
+an octree: cell index runs over internal and leaf cells, root $=1$, octant
+$=1+i_x+2i_y+4i_z$ with $i_x=1$ if $x\ge$ the cell center.  Only leaves carry
+opacity.  The grid is read from a binary table (or text) with the mandatory
+columns
+\[
+  \texttt{x, y, z, level, nH, T, vx, vy, vz}
+\]
+and the header keywords \texttt{NAXIS2} (= number of leaves), \texttt{BOXLEN},
+and \texttt{ORIGINX/Y/Z}.  Optional columns \texttt{metallicity, xHI, ndust}
+feed the dust models below.  (\texttt{T} and the velocities are read for
+format compatibility but are ignored by the dust-only transport.)
+\texttt{amr\_type = 'ramses'} is rejected with a pointer to the Python
+converter --- MoCafe reads only the generic format.
+
+\section{Octree: build, leaf table, ray walk}
+The build and the walk follow MoCHII (\texttt{octree\_mod.f90} of
+MoCHII\_v1.20).
+
+\paragraph{Build.}
+\texttt{amr\_build\_tree} inserts each leaf from the root, creating internal
+nodes as needed, so the flat arrays of leaf positions and levels reconstruct
+the full tree (\texttt{children(8,:)}, cell centers / half-widths, and the
+leaf$\leftrightarrow$cell maps).  A leaf list whose leaves overlap is
+refused, and so is one with levels outside 0--21 (the depth that a 64-bit
+Morton number holds).  The leaves need not fill the box: each missing child
+of a divided cell (a hole of the leaf file) becomes a leaf of an empty medium,
+with zero opacity, so that the tree is complete.  These leaves are numbered
+after those of the file.  The cells are then numbered depth first, the
+children of a cell in the order of their octants, so the leaves are in Morton
+order whatever the order of the leaf file; \texttt{amr\_build\_tree} returns
+\texttt{row\_of\_leaf}, by which the caller puts the columns of the file
+(nH, metallicity, xHI, ndust) in that order.  The tree arrays and the opacity of each leaf live
+in MPI-3 shared memory (one copy per node).
+
+\paragraph{Leaf table.}
+\texttt{leaf\_table(8,nleaf)} holds, for each leaf, what lies behind each of
+its six faces ($+x,-x,+y,-y,+z,-z$): the leaf there if it is as large as this
+leaf or larger, minus the tree cell of the size of this leaf if that cell is
+divided further, or 0 at the face of the box.  Row 7 is the level of the leaf
+and row 8 the exponent $m$ of the largest tree cell that holds the leaf and
+consists of $8^m$ leaves of its size.
+
+\paragraph{Ray walk.}
+\texttt{ray\_walk\_start} sets, on each axis, the path length \texttt{t\_face}
+to the next cell face and the path length \texttt{dt\_cell} across a cell
+(Amanatides \& Woo 1987); the face coordinates are computed from the center of
+the box, so the two cells on either side of a face see the same number.  At
+each crossing (\texttt{ray\_walk\_segment}, \texttt{ray\_walk\_cross}) the
+axis with the smallest \texttt{t\_face} is crossed and \texttt{t\_face}
+advances by \texttt{dt\_cell}.  Inside a cube of $8^m$ equal leaves the next
+leaf follows from the Morton number by a dilated-integer addition, and the
+leaf number changes by the same amount, so no table is read.  Elsewhere the
+next leaf is read from the leaf table; where the cell size changes,
+\texttt{t\_face}, \texttt{dt\_cell} and the Morton number go to the parent or
+to a child level by level, without reading cell geometry.  An axis with a
+direction cosine of 0 has no face ahead; at a divided cell its child follows
+from the position with the tie rule of \texttt{amr\_find\_leaf}.  A return of
+\texttt{ray\%il = 0} means the photon left the box; the octree has open
+boundaries (\texttt{read\_input} refuses \texttt{xy\_periodic},
+\texttt{xyz\_symmetry} and \texttt{z\_symmetry} for AMR).
+
+\section{Dust opacity and normalization}
+The grey dust opacity of each leaf is set, by \texttt{par\%dust\_model}, to one of
+\begin{align}
+  \texttt{global\_dgr}:&\quad \kappa = n_{\rm H}\,C_{\rm ext}\,\mathrm{DGR}_{\rm rel}\,\ell_{\rm cm}, \\
+  \texttt{from\_file}:&\quad \kappa = n_{\rm dust}\,C_{\rm ext}\,\ell_{\rm cm}, \\
+  \texttt{laursen09}:&\quad \kappa = \frac{Z}{Z_{\rm ref}}\big(n_{\rm H}x_{\rm HI}
+       + f_{\rm ion}\,n_{\rm H}(1-x_{\rm HI})\big)\,C_{\rm ext}\,\mathrm{DGR}_{\rm rel}\,\ell_{\rm cm},
+\end{align}
+with $C_{\rm ext}=$ \texttt{par\%cext\_dust} (an extinction per H),
+$\mathrm{DGR}_{\rm rel}=$ \texttt{par\%relative\_DGR} (the dust-to-gas ratio relative to
+that of the grain model, default 1) and $\ell_{\rm cm}=$ \texttt{par\%distance2cm}.  The \texttt{laursen09} model requires an explicit
+\texttt{xHI} column (the $T\!\to\!x_{\rm HI}$ CIE path is deferred with
+temperature).  When a system target is given, the whole population is rescaled
+by one factor so that the radial optical depth from the center to the $+z$
+edge equals \texttt{par\%taumax} (a pole traversal of the octree), or the
+volume-averaged $\kappa\,(L/2)$ equals \texttt{par\%tauhomo}.
+
+\section{Reuse of the dust physics}
+AMR mode binds only the two raytrace procedure pointers
+(\texttt{raytrace\_to\_tau} $\to$ \texttt{raytrace\_to\_tau\_amr},
+\texttt{raytrace\_to\_edge} $\to$ \texttt{raytrace\_to\_edge\_amr}); the
+forced first scattering, the Henyey--Greenstein (or Mueller-matrix)
+scattering, and the peeling-off are \emph{identical} to the Cartesian dust
+path, because for grey dust they are leaf-independent.
+\texttt{raytrace\_to\_edge\_amr} locates its start leaf from the photon
+position, so the peel works on a redirected copy of the photon without extra
+state.  The photon's current leaf index (\texttt{photon\%icell\_amr}) is
+maintained across the forward walk and set at emission via
+\texttt{amr\_find\_leaf}.
+
+\section{Generators and converters (Python)}
+All generic AMR files share the schema of \S2 and are produced by
+\texttt{python/AMR\_grid/}:
+\begin{itemize}
+\item \texttt{AMR\_grid.py} --- dust-only octree builder (\texttt{AMRGrid}):
+  uniform or density-gradient refinement, the leaf setters \texttt{set\_density} /
+  \texttt{set\_metallicity} / \texttt{set\_neutral\_fraction} /
+  \texttt{set\_dust\_density}, and FITS/HDF5/text writers (the module-level
+  \texttt{write\_leaves} writes flat leaf arrays directly).
+\item \texttt{make\_amr\_sphere.py} --- a compact analytic sphere (uniform
+  level or radially refined) for validation.
+\item \texttt{convert\_ramses\_to\_generic.py} --- parses a native RAMSES
+  output (\texttt{amr\_*}/\texttt{hydro\_*} Fortran-unformatted files, directly,
+  no \texttt{yt}) and emits \texttt{x,y,z,level,nH} plus optional
+  \texttt{metallicity} (metal hydro variable or uniform), \texttt{xHI}
+  (ionization variable), and \texttt{ndust} (\texttt{--emit-ndust}).
+\item \texttt{convert\_illustris\_to\_generic.py} --- reads an Illustris-TNG
+  gas cutout (local HDF5 or TNG.org API), converts comoving$+h$ code units to
+  physical kpc and $n_{\rm H}$, builds an octree (uniform or density-gradient,
+  optionally matched to the local Voronoi cell size) via \texttt{AMRGrid}, and
+  assigns \texttt{nH}, \texttt{metallicity} (\texttt{GFM\_Metallicity}),
+  \texttt{xHI} (\texttt{NeutralHydrogenAbundance}) by nearest-neighbor lookup,
+  plus optional \texttt{ndust}.
+\end{itemize}
+Both converters are \emph{dust only}: gas velocity and temperature (and the
+RAMSES energy/pressure and Illustris \texttt{InternalEnergy}/\texttt{Velocities})
+are skipped.  The Illustris converter was validated end-to-end on a real TNG50
+cutout (uniform-level FITS and adaptive-level HDF5 grids both read by MoCafe and
+imaged); the RAMSES converter's generic-file output path is validated against
+MoCafe, while its Fortran-record reader is a faithful port of LaRT's.
+
+\section{Validation}
+A uniform-density sphere on a uniform-level-5 octree (32 cells across) was
+compared with the homogeneous Cartesian sphere at the same resolution
+($32^3$), point source at the center, $\tau_{\max}=1$, albedo $0.5$, isotropic
+scattering, $2\times10^{6}$ photons:
+\begin{center}
+\begin{tabular}{lccc}
+\hline
+section    & Cartesian & AMR uniform & rel.\ diff.\\
+\hline
+Scattered  & $6.37856\times10^{1}$ & $6.37825\times10^{1}$ & $-0.005\%$\\
+Direct     & $1.21791\times10^{2}$ & $1.21791\times10^{2}$ & $+0.000\%$\\
+Direct0    & $3.31062\times10^{2}$ & $3.31062\times10^{2}$ & $+0.000\%$\\
+\hline
+\end{tabular}
+\end{center}
+The uniform octree reproduces the Cartesian result to Monte-Carlo precision.
+The \emph{same} uniform sphere on a radially-refined octree (levels 3--6)
+agrees to $-0.47\%$ in the scattered total (Direct exact), the residual being
+the coarser cell sampling of the sphere limb; the agreement while crossing
+three refinement levels validates the octree's level-crossing ray traversal.
+
+\section{Scope}
+Gas velocity and temperature are deferred, so the LaRT Doppler width, Voigt
+profile, frequency tracking, cell velocities, diffuse Ly$\alpha$ emissivity,
+and the HEALPix inside-observer output are not ported.
+
+\end{document}
