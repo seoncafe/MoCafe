@@ -97,6 +97,7 @@ def main(argv=None):
             for k, v in keys.items():
                 g.attrs[k] = v
             g.attrs["NLEAF"] = n
+            g.attrs["NAXIS2"] = n
     else:
         from astropy.io import fits
         cols = [
