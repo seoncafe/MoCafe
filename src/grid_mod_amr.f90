@@ -32,6 +32,7 @@ contains
 
   real(wp), allocatable :: xleaf(:), yleaf(:), zleaf(:)
   integer,  allocatable :: lev(:)
+  integer,  allocatable :: row_of_leaf(:)   ! row of the leaf list each leaf comes from
   real(wp), allocatable :: nH(:)
   real(wp), allocatable :: Zarr(:), xHIarr(:), ndustarr(:)
   logical  :: have_Z, have_xHI, have_ndust
@@ -78,13 +79,20 @@ contains
      write(*,'(a,a)')     ' AMR: dust_model = ', trim(par%dust_model)
   end if
 
-  !--- build the octree + neighbor table (shared memory).
+  !--- build the octree (shared memory).  The leaves are in Morton order
+  !--- (octree_mod): put the columns of the file in that order.
   call amr_build_tree(xleaf, yleaf, zleaf, lev, nleaf, &
-                      -half, half, -half, half, -half, half)
-  call amr_build_neighbors
+                      -half, half, -half, half, -half, half, row_of_leaf)
+  if (allocated(row_of_leaf)) then
+     call put_in_leaf_order(nH, row_of_leaf)
+     call put_in_leaf_order(Zarr, row_of_leaf)
+     call put_in_leaf_order(xHIarr, row_of_leaf)
+     call put_in_leaf_order(ndustarr, row_of_leaf)
+     deallocate(row_of_leaf)
+  end if
   call amr_alloc_phys()
 
-  !--- per-leaf grey dust opacity (h_rank=0 fills the shared array).
+  !--- grey dust opacity of each leaf (h_rank=0 fills the shared array).
   if (mpar%h_rank == 0) then
      do il = 1, nleaf
         select case (trim(par%dust_model))
@@ -192,24 +200,38 @@ contains
   !=========================================================================
   real(wp) function amr_pole_tau() result(tau)
   implicit none
-  integer  :: il, il_new, icell, iface
-  real(wp) :: x, y, z, kx, ky, kz, t_exit, off
+  type(ray_walk_type) :: ray
+  integer  :: il
+  real(wp) :: seg, off
   tau = 0.0_wp
   off = amr_grid%L_box / real(2**(amr_grid%levelmax+3), wp)   ! << smallest leaf
-  x = off;  y = off;  z = 0.0_wp
-  kx = 0.0_wp;  ky = 0.0_wp;  kz = 1.0_wp
-  il = amr_find_leaf(x, y, z)
-  do while (il > 0)
-     icell = amr_grid%icell_of_leaf(il)
-     call amr_cell_exit(icell, x, y, z, kx, ky, kz, t_exit, iface)
-     tau = tau + amr_grid%rhokap(il) * t_exit
-     x = x + t_exit*kx;  y = y + t_exit*ky;  z = z + t_exit*kz
-     if (z >= amr_grid%zmax) exit
-     il_new = amr_next_leaf(icell, iface, x, y, z)
-     if (il_new <= 0) exit
-     il = il_new
+  il  = amr_find_leaf(off, off, 0.0_wp)
+  if (il <= 0) return
+  call ray_walk_start(ray, il, off, off, 0.0_wp, 0.0_wp, 0.0_wp, 1.0_wp)
+  do while (ray%il > 0)
+     call ray_walk_segment(ray, seg)
+     tau = tau + amr_grid%rhokap(ray%il)*seg
+     call ray_walk_cross(ray)
   end do
   end function amr_pole_tau
+
+  !=========================================================================
+  ! Put an array over the rows of the leaf file in the order of the leaves.
+  !=========================================================================
+  subroutine put_in_leaf_order(values, row_of_leaf)
+  implicit none
+  real(wp), allocatable, intent(inout) :: values(:)
+  integer,               intent(in)    :: row_of_leaf(:)
+  real(wp), allocatable :: ordered(:)
+  integer :: il
+
+  if (.not. allocated(values)) return
+  allocate(ordered(size(values)))
+  do il = 1, size(values)
+     ordered(il) = values(row_of_leaf(il))
+  end do
+  call move_alloc(ordered, values)
+  end subroutine put_in_leaf_order
 
   !=========================================================================
   subroutine grid_destroy_amr(grid)
@@ -219,9 +241,9 @@ contains
   ! grid_destroy frees ALL shared-memory windows (box grid + octree); just
   ! nullify the AMR pointers afterwards.
   call grid_destroy(grid)
-  nullify(amr_grid%parent, amr_grid%children, amr_grid%level, amr_grid%ileaf, &
-          amr_grid%icell_of_leaf, amr_grid%cx, amr_grid%cy, amr_grid%cz, &
-          amr_grid%ch, amr_grid%neighbor, amr_grid%rhokap)
+  nullify(amr_grid%children, amr_grid%ileaf, amr_grid%icell_of_leaf, &
+          amr_grid%cx, amr_grid%cy, amr_grid%cz, amr_grid%ch, &
+          amr_grid%leaf_table, amr_grid%rhokap)
   amr_grid%ncells = 0;  amr_grid%nleaf = 0
   end subroutine grid_destroy_amr
 

@@ -1,19 +1,19 @@
 module raytrace_amr_mod
 !---------------------------------------------------------------------------
 ! AMR octree raytrace for MoCafe (dust-only), ported from
-! LaRT_v2.00/raytrace_amr.f90 with all Lyman-alpha machinery stripped.
+! LaRT_v2.00/raytrace_amr.f90 with all Lyman-alpha handling stripped.
 !
 !   Positions and path lengths are in CODE UNITS; amr_grid%rhokap(il) is the
 !   grey dust opacity per code unit, so tau = rhokap*ds is dimensionless.
-!   Octant traversal uses the precomputed neighbor table (amr_next_leaf,
-!   O(1) per face crossing).  Face index iface: 1=+x 2=-x 3=+y 4=-y 5=+z 6=-z.
+!   A ray goes from leaf to leaf with ray_walk_start, ray_walk_segment and
+!   ray_walk_cross of octree_mod.
 !
 ! Bound to the raytrace_to_tau / raytrace_to_edge procedure pointers for
 ! grid_type='amr'; scattering and peeling-off are SHARED with the Cartesian
 ! dust path (dust scattering is leaf-independent).  See
 ! docs/MoCafe_amr.tex.  All six faces of the box are open (read_input rejects
-! xy_periodic, xyz_symmetry and z_symmetry for AMR); a space-filling octree
-! has no refinement gaps, so amr_next_leaf alone suffices for the walk.
+! xy_periodic, xyz_symmetry and z_symmetry for AMR), and the octree has no
+! refinement gaps (amr_build_tree refuses them).
 !---------------------------------------------------------------------------
   use octree_mod
   implicit none
@@ -34,57 +34,46 @@ contains
     type(grid_type),   intent(inout) :: grid   ! unused for AMR; interface conformance
     real(wp),          intent(in)    :: tau_in
 
-    integer  :: il, il_new, icell, iface
-    real(wp) :: x, y, z, kx, ky, kz
-    real(wp) :: tau, t_exit, d_step, rhokap
+    type(ray_walk_type) :: ray
+    integer  :: il
+    real(wp) :: tau, seg, rhokap
 
-    x  = photon%x;    y  = photon%y;    z  = photon%z
-    kx = photon%kx;   ky = photon%ky;   kz = photon%kz
     il = photon%icell_amr
-
     if (il <= 0) then
-      il = amr_find_leaf(x, y, z)
+      il = amr_find_leaf(photon%x, photon%y, photon%z)
       if (il <= 0) then
         photon%inside = .false.
         return
       end if
     end if
 
+    call ray_walk_start(ray, il, photon%x, photon%y, photon%z, &
+                        photon%kx, photon%ky, photon%kz)
     tau = 0.0_wp
     do while (photon%inside)
-      icell = amr_grid%icell_of_leaf(il)
-      call amr_cell_exit(icell, x, y, z, kx, ky, kz, t_exit, iface)
-      rhokap = amr_grid%rhokap(il)
+      call ray_walk_segment(ray, seg)
+      rhokap = amr_grid%rhokap(ray%il)
 
-      if (tau + t_exit * rhokap >= tau_in) then
-        if (rhokap > 0.0_wp) then
-          d_step = (tau_in - tau) / rhokap
-        else
-          d_step = t_exit
-        end if
-        x = x + d_step * kx
-        y = y + d_step * ky
-        z = z + d_step * kz
-        tau = tau_in
+      !--- the interaction point lies in this leaf
+      if (tau + seg*rhokap >= tau_in) then
+        if (rhokap > 0.0_wp) seg = (tau_in - tau)/rhokap
+        ray%t = ray%t + seg
         exit
       end if
 
-      tau = tau + t_exit * rhokap
-      x = x + t_exit * kx
-      y = y + t_exit * ky
-      z = z + t_exit * kz
-
-      il_new = amr_next_leaf(icell, iface, x, y, z)
-
-      if (il_new <= 0) then
+      tau = tau + seg*rhokap
+      call ray_walk_cross(ray)
+      if (ray%il <= 0) then
         photon%inside = .false.
         exit
       end if
-      il = il_new
+      il = ray%il
     end do
 
-    photon%x  = x;   photon%y  = y;   photon%z  = z
-    photon%kx = kx;  photon%ky = ky;  photon%kz = kz
+    !--- the point where the flight stopped or left the box
+    photon%x = ray%x0(1) + ray%t*ray%k(1)
+    photon%y = ray%x0(2) + ray%t*ray%k(2)
+    photon%z = ray%x0(3) + ray%t*ray%k(3)
     photon%icell_amr = il
   end subroutine raytrace_to_tau_amr
 
@@ -99,33 +88,26 @@ contains
     type(grid_type),   intent(in)  :: grid
     real(wp),          intent(out) :: tau
 
-    integer  :: il, il_new, icell, iface
-    real(wp) :: x, y, z, kx, ky, kz, t_exit, rhokap
-
-    x  = photon0%x;    y  = photon0%y;    z  = photon0%z
-    kx = photon0%kx;   ky = photon0%ky;   kz = photon0%kz
-    il = photon0%icell_amr
+    type(ray_walk_type) :: ray
+    integer  :: il
+    real(wp) :: seg
 
     tau = 0.0_wp
+    il  = photon0%icell_amr
     if (il <= 0) then
-      il = amr_find_leaf(x, y, z)
+      il = amr_find_leaf(photon0%x, photon0%y, photon0%z)
       if (il <= 0) return
     end if
 
+    call ray_walk_start(ray, il, photon0%x, photon0%y, photon0%z, &
+                        photon0%kx, photon0%ky, photon0%kz)
     do
-      icell  = amr_grid%icell_of_leaf(il)
-      call amr_cell_exit(icell, x, y, z, kx, ky, kz, t_exit, iface)
-      rhokap = amr_grid%rhokap(il)
-      tau = tau + t_exit * rhokap
+      call ray_walk_segment(ray, seg)
+      tau = tau + seg*amr_grid%rhokap(ray%il)
       if (tau >= tau_huge) return
 
-      x = x + t_exit * kx
-      y = y + t_exit * ky
-      z = z + t_exit * kz
-      il_new = amr_next_leaf(icell, iface, x, y, z)
-
-      if (il_new <= 0) return
-      il = il_new
+      call ray_walk_cross(ray)
+      if (ray%il <= 0) return
     end do
   end subroutine raytrace_to_edge_amr
 
