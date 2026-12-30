@@ -1,0 +1,841 @@
+%% MoCafe v1.20 User Guide
+%% Author: Kwang-Il Seon (KASI)
+%% Typeset with the kiseon_memo class (loads amsmath/amssymb, hyperref,
+%% xcolor[table], graphicx, kotex; sets page geometry and the title style).
+\documentclass[english,a4paper]{kiseon_memo}
+\synctex=1
+
+%% Extra packages not already provided by kiseon_memo.
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{microtype}
+
+\definecolor{codebg}{gray}{0.96}
+\definecolor{kw}{rgb}{0.10,0.30,0.65}
+\definecolor{cmt}{rgb}{0.35,0.45,0.35}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, framerule=0pt,
+  breaklines=true, columns=fullflexible,
+  keepspaces=true, showstringspaces=false,
+  xleftmargin=6pt, xrightmargin=6pt,
+  aboveskip=6pt, belowskip=6pt,
+}
+\lstdefinestyle{nml}{
+  morekeywords={par,parameters},
+  keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cmt}\itshape,
+  morecomment=[l]{!},
+}
+\lstdefinestyle{sh}{commentstyle=\color{cmt}\itshape, morecomment=[l]{\#}}
+
+\newcommand{\pp}[1]{\texttt{par\%#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+
+% compact parameter table column layout
+\newcolumntype{P}{>{\ttfamily\small\raggedright\arraybackslash}p{0.26\textwidth}}
+\newcolumntype{D}{>{\small\raggedright\arraybackslash}p{0.15\textwidth}}
+\newcolumntype{X}{>{\small\raggedright\arraybackslash}p{0.49\textwidth}}
+% two-column layout for the tool / example listings (wider name column)
+\newcolumntype{Q}{>{\ttfamily\small\raggedright\arraybackslash}p{0.34\textwidth}}
+\newcolumntype{Y}{>{\small\raggedright\arraybackslash}p{0.56\textwidth}}
+
+\begin{document}
+
+\title{MoCafe v1.20 --- A Monte-Carlo Dust RT Code:
+       Scattering and Polarization User Guide}
+\author{Kwang-Il Seon (KASI)}
+%--- compile-time date in ISO format (auto-updates on every build).
+\date{\the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+\maketitle
+
+\begin{abstract}
+\noindent
+MoCafe is a parallel (Fortran~90 + MPI) Monte-Carlo radiative-transfer code for
+dust scattering.  It follows monochromatic photon packets emitted by a source
+through a dusty medium, scatters them off dust grains (Henyey--Greenstein phase
+function or a tabulated Mueller matrix, with full Stokes polarization), and
+``peels off'' a contribution toward each observer at every scattering site to
+build a FITS or HDF5 image.  The medium is a Cartesian grid, a clumpy
+population of discrete dust spheres, or an adaptive octree fed by RAMSES or
+Illustris-TNG.  Two single-run scans turn one Monte-Carlo history into an
+image cube over a grid of albedo, scattering asymmetry, and optical depth.
+This guide covers installation, execution, the complete input reference, the
+scans, the clumpy and AMR media, the converters, the output products, worked
+examples, and the underlying algorithms.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+%=============================================================================
+\section{Overview}
+%=============================================================================
+
+MoCafe follows photon packets emitted by a source through a dusty medium.
+Packets scatter off dust grains and, at every scattering site, a contribution
+is ``peeled off'' toward each observer to build an image of the source seen
+through the dust.  Transport is \emph{monochromatic}: the dust is grey, with a
+single albedo, asymmetry parameter, and extinction cross section.
+
+\paragraph{Capabilities.}
+\begin{itemize}
+\item \textbf{Three media}, selected by \pp{grid\_type}: a uniform or
+      structured \textbf{Cartesian} grid (\code{'car'}), a \textbf{clumpy}
+      medium of discrete non-overlapping dust spheres (\code{'clump'}), and an
+      \textbf{adaptive octree} read from a generic AMR file (\code{'amr'}).
+\item \textbf{Internal and external sources}: point, uniform, uniform in
+      $(x,y)$, Gaussian and exponential distributions, and isotropic external
+      illumination through a spherical, cylindrical, or rectangular boundary.
+\item \textbf{Stokes polarization} through a tabulated Mueller-matrix phase
+      function.
+\item \textbf{Single-run scans} (one Monte-Carlo run $\to$ many images): the
+      $(a,g)$ scan of Seon~(2010) and the polychromatic optical-depth scan of
+      Jonsson~(2006), which combine into $\code{scatt}(x,y,a,g,\tau)$.
+\item \textbf{Quasi-random photon launching} (\pp{launch\_sequence}) for
+      lower launch noise in extended-source and externally illuminated runs.
+\item \textbf{HDF5 and FITS} output through a format-agnostic facade
+      (\pp{file\_format}), plus Python readers and converters.
+\item \textbf{MPI} parallelism in a master--slave or an equal-share mode, with
+      MPI-3 shared memory for the read-only grid, clump, and octree arrays
+      (one copy per node).
+\end{itemize}
+
+\paragraph{Units.}  MoCafe is unit-agnostic: the output image is in
+\code{(luminosity unit)\,cm$^{-2}$\,sr$^{-1}$}, normalized to \pp{luminosity}.
+A physical length scale enters only through \pp{distance\_unit} when the dust
+column is set from a density in cm$^{-3}$; a dimensionless model instead fixes
+the column with \pp{taumax} or \pp{tauhomo}.  The system center is always at
+the origin.
+
+%=============================================================================
+\section{Installation}
+%=============================================================================
+
+\subsection{Prerequisites}
+\begin{itemize}
+\item A Fortran~2008 MPI compiler: Intel oneAPI (\code{mpiifort} or
+      \code{mpiifx}) or GNU (\code{mpif90}).  MoCafe is MPI-only.
+\item \textbf{CFITSIO} (required).
+\item \textbf{HDF5} 1.14+ with Fortran bindings built by the same compiler
+      (optional; on by default).
+\item Python~3 with \code{numpy}, \code{astropy}, \code{h5py} (and
+      \code{scipy} for the Illustris converter) for the analysis tools and the
+      converters.
+\end{itemize}
+
+\subsection{Building MoCafe}
+\begin{lstlisting}[style=sh]
+make                              # HDF5=1 (default) -> MoCafe.x
+make HDF5=0                       # CFITSIO only
+make HDF5_PREFIX=/usr/local/hdf5  # override HDF5 location
+make F90=mpif90                   # force a compiler
+make DEBUG=1                      # checked / traceback flags
+\end{lstlisting}
+The compiler is auto-selected \code{mpiifort $\to$ mpiifx $\to$ mpif90}.  The
+build always passes \code{-cpp -DMPI} and (by default) \code{-DHDF5}.  Objects
+and module files are written into \file{src/}; only \file{MoCafe.x} is placed
+at the top level.  When you add a source file, append its object to
+\code{OBJS} in the \file{Makefile} in dependency order.  Without
+\code{-DHDF5} the HDF5 backend compiles to stubs: the link still succeeds, but
+selecting \pp{file\_format}${}={}$\code{'hdf5'} at run time then fails.
+
+%=============================================================================
+\section{Running MoCafe}
+%=============================================================================
+\begin{lstlisting}[style=sh]
+mpirun -np <N> ./MoCafe.x <input>.in
+\end{lstlisting}
+The single argument is a Fortran namelist file.  Every tunable quantity is a
+field of the global \code{par} structure and is set as
+\code{par\%<name> = <value>} inside a \code{\&parameters / \ldots /} block,
+the only group of the file.  Blank records and comment records (first nonblank
+character \code{!}) may precede and follow it; any other text before the
+group, after its closing slash, or after the group stops the run with a
+message.  A character value must be shorter than its key (paths: at most 1023
+characters); a longer value, or one that fills its key, stops the run, because
+the namelist read would cut it without notice.
+Sample inputs and \file{run.sh} scripts live under \file{examples/}.  The
+default of every parameter is the initializer of \code{params\_type} in
+\file{src/define.f90}, which is the authoritative reference.
+
+\paragraph{Reproducibility.}  A run is bit-identical when \pp{iseed} is a fixed
+non-zero value, \pp{use\_master\_slave} is \code{.false.} (equal-share), and
+the number of MPI ranks is fixed (\pp{iseed}${}=0$ seeds from the clock/PID).
+The default master--slave mode hands out photon batches dynamically, so which
+rank draws which photon --- and therefore the result at the last bit --- varies
+from run to run even at a fixed seed and rank count; use equal-share whenever
+exact reproducibility matters.
+
+%=============================================================================
+\section{Input Parameter Reference}
+%=============================================================================
+Parameters are grouped below.  Types: \code{L} logical, \code{I} integer,
+\code{R} real, \code{S} string, \code{[\,]} array.
+
+\subsection{Simulation control}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+no\_photons        & 1e5   & Number of photon packets\\
+no\_print          & 1e7   & Progress-print interval (photons)\\
+iseed              & 0     & RNG seed (0 $\to$ seeded from clock/PID)\\
+launch\_sequence   & 'random' & 'sobol' = quasi-random (Owen-scrambled Sobol) launch of the emission direction and the external-sphere entry point; transport draws stay pseudo-random (\S\ref{sec:qmc})\\
+qmc\_seed          & 0     & Scramble seed for 'sobol'; a different seed is an independent replicate.  $\le 0$: drawn at setup (rank 0, \code{/dev/urandom} or the clock, given to every rank) and printed as \code{qmc\_seed} in the log; enter that value to reproduce the run\\
+luminosity         & 1.0   & Source luminosity (the image is normalized to it)\\
+use\_master\_slave & .true.& MPI mode: master--slave vs.\ equal-share (a single process always uses equal-share)\\
+num\_send\_at\_once& 10000 & Photon batch size (master--slave)\\
+use\_reduced\_wgt  & .true.& Forced first scattering with the reduced-weight scheme\\
+\bottomrule
+\end{longtable}
+
+\subsection{Quasi-random photon launching}\label{sec:qmc}
+With \pp{launch\_sequence}${}={}$\code{'sobol'} the \emph{launch} variables of
+each packet are taken from an Owen-scrambled Sobol point indexed by the global
+photon number, while every draw after launch (forced first scattering,
+Henyey--Greenstein deflections, free paths) stays on the Mersenne Twister; the
+transport estimator is unchanged and unbiased.  In v1.20 the quasi-random
+coordinates are the compose origin (Sobol dimension 1), the emission direction
+(dimensions 4--5), the external entry point (dimensions 6--9 by boundary), the
+position of a \code{uniform} or \code{uniform\_xy} internal source
+(dimensions 6--8), and the cloud-surface point of the spherical external
+direct peel (dimensions 8--9); dimensions 2--3 are reserved so that the layout
+matches v2.00.  The rejection-based and stateful position samplers
+(\code{gaussian}, \code{exponential}, \code{sech}) keep the Mersenne
+Twister.  \pp{qmc\_seed} selects the scramble, and
+several seeds give independent replicates for error estimation.
+
+The gain is configuration-dependent.  A point source benefits only indirectly,
+through a more uniform distribution of forced-first-scattering sites, because
+its direct image is already noise-free.  Extended sources and, especially,
+external illumination benefit the most: uniform coverage of the emission
+positions and of the boundary entry points removes the large-scale launch
+noise from both the direct and the scattered fields.  Deep,
+scattering-dominated clouds gain little, since the multiple-scattering random
+walk dominates and stays pseudo-random.
+
+Quasi-random launching is rejected at setup (a fatal configuration error) in
+combination with \pp{use\_stokes}, the $(a,g)$ or $\tau$ scans, and
+\pp{radiation\_angular\_PDF\_file} (its angular table is alias-sampled, which
+breaks the monotone inverse-CDF mapping a stratified coordinate needs).
+
+\paragraph{MPI-count dependence of the external direct image.}  Because the
+launch set is indexed by the global photon number, it does not depend on how
+the photons are distributed over ranks, and the \code{Direct0} image is
+bit-identical for any \code{-np} for a point source, a \code{uniform} or
+\code{uniform\_xy} source, and every external field (the spherical one peels
+from a cloud-surface point placed by Sobol dimensions 8--9).  A source whose
+position sampler is rejection-based or stateful (\code{gaussian},
+\code{exponential}, \code{sech}) keeps Mersenne Twister positions, so its
+direct image depends on the number of MPI tasks, although its total is
+conserved.  Design and validation
+record: \file{docs/QUASI\_RANDOM\_LAUNCH\_MOCAFE.md}.
+
+\subsection{Grid geometry (Cartesian)}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+nx, ny, nz         & 1, 1, 11 & Cells per axis\\
+nr                 & -999   & If $>1$, shorthand for nx=ny=nz=nr\\
+xmax, ymax, zmax   & 1.0    & Half-extent per axis; the box spans $[-\max,\max]$\\
+rmax               & -999   & Sphere radius; if $>0$ and not a cylinder, the box becomes a cube of side $r_{\max}$ and the density vanishes for $r>r_{\max}$\\
+rmin               & 0.0    & Inner cavity radius (shell or clump cavity)\\
+geometry           & '\,'   & '', 'sphere', 'cylinder', or 'Plummer' (otherwise a uniform or file-defined box)\\
+xyz\_symmetry      & .false.& Reflection symmetry about the planes $x=0$, $y=0$, $z=0$ (see below)\\
+xy\_periodic       & .false.& Periodic slab in $x,y$; an external box field enters through the two $z$ faces\\
+z\_symmetry        & .false.& Reflection symmetry about the plane $z=0$ (see below)\\
+\bottomrule
+\end{longtable}
+\noindent
+\pp{read\_input} rewrites some of these: \pp{rmax}${}>0$ with a non-cylindrical
+geometry forces a cube with $n_x=n_y=n_z=\max(n_x,n_y,n_z)$ and turns an
+external source into \code{external\_sph}, while \code{geometry='cylinder'}
+forces $n_x=n_y$ and \code{external\_cyl}.
+
+\paragraph{Reflection.}  With \pp{xyz\_symmetry} (or \pp{z\_symmetry}) the
+input describes the fundamental domain, the positive octant (or the upper
+half-space): $n_x,n_y,n_z$ and a density file count its cells.  An even count
+along a reflected axis starts at the plane; an odd count has its first cell
+centered on the plane.  The opacities are stored once for these cells, and
+every ray (interaction, peel-off, observer) is traced through the full box
+reconstructed from them ($2n$ cells for an even count, $2n-1$ for an odd one).
+\pp{taumax} is the optical depth from the midplane to the outer face, as
+without reflection.  A point source must lie in the fundamental domain,
+otherwise the run stops; a point off a reflection plane stands for itself and
+its images, each with the luminosity given, so the luminosity of the run counts
+every image.  Extended sources and external fields fill the full box; under
+\pp{z\_symmetry} an external angular distribution
+(\pp{radiation\_angular\_PDF\_file}) must be even in $\cos\theta$.
+Reflection and \pp{xy\_periodic} require the Cartesian grid, and
+\pp{xyz\_symmetry} cannot be combined with \pp{xy\_periodic}.
+
+\subsection{Grid type}
+%--- three data rows: a tabular (not a longtable) so that the table cannot be
+%--- pushed to the next page and strand the heading on its own.
+\nopagebreak
+\begin{center}
+\begin{tabular}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule
+grid\_type         & 'car'  & 'car' (Cartesian), 'clump' (clumpy), 'amr' (octree)\\
+use\_clump\_medium & .false.& Legacy switch, mapped to grid\_type='clump'\\
+use\_amr\_grid     & .false.& Legacy switch, mapped to grid\_type='amr'\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Distance unit}
+\nopagebreak
+\begin{center}
+\begin{tabular}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule
+distance\_unit     & 'kpc'  & 'kpc', 'pc', 'au', or '' (dimensionless code units)\\
+distance2cm        & (from the unit) & cm per code length unit\\
+\bottomrule
+\end{tabular}
+\end{center}
+For a dimensionless model with no density file, \pp{distance\_unit} is forced
+to \code{''} and the dust column is set by \pp{taumax} or \pp{tauhomo}.
+
+\subsection{Source geometry}
+\nopagebreak
+\begin{center}
+\begin{tabular}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule
+source\_geometry   & 'point'& 'point', 'uniform', 'uniform\_xy', 'gaussian', 'exponential', or 'external\_\{sph,cyl,rec\}'\\
+xs\_point, ys\_point, zs\_point & 0.0 & Point-source location\\
+source\_zscale     & NaN    & Scale height of a 'gaussian' or 'exponential' source (required, finite and positive; the Gaussian layer is confined to the box)\\
+radiation\_angular\_PDF\_file & '\,' & Angular PDF for external illumination\\
+\bottomrule
+\end{tabular}
+\end{center}
+The choice of \pp{source\_geometry} also drives the default \pp{geometry}
+(sphere or cylinder) and the choice of the direct peel-off estimator.  The
+\code{external\_*} values describe an isotropic radiation field entering the
+system through a spherical, cylindrical, or rectangular boundary.
+
+The scalar \pp{source\_geometry} describes a \emph{single} internal source, or
+an external-only field.  Two further configurations are available.
+
+\subsection{Multiple internal sources}\label{sec:multisource}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+nsource            & 1      & Number of internal sources ($>1$, or 1 with any of src\_lum(1), src\_geometry(1), src\_x/y/z(1) set, activates the source catalog)\\
+src\_geometry(i)   & 'point'& Geometry of each source: 'point', 'uniform', 'uniform\_xy', 'gaussian', 'exponential'\\
+src\_lum(i)        & -999   & Luminosity of each source (equal split of \pp{luminosity} if unset)\\
+src\_x/y/z(i)      & 0.0    & Position of each 'point' source\\
+src\_zscale(i)     & -999   & Scale height of a 'gaussian' or 'exponential' source (required, finite and positive)\\
+\bottomrule
+\end{longtable}
+With $\code{nsource}>1$ each packet picks its emitting component from the
+cumulative luminosity distribution, so the components are sampled in proportion
+to \pp{src\_lum}, and \pp{luminosity} is set to their sum $\sum_i L_i$ (the
+image normalization therefore carries the correct total).  Every packet still
+leaves its component isotropically with the grey dust properties
+\pp{albedo}/\pp{hgg}.  The multi-source path carries no Stokes vector, so it is
+rejected at setup together with \pp{use\_stokes}.
+
+\subsection{Composition: internal sources with an external field}\label{sec:compose}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+ext\_geometry      & '\,'   & Boundary the external field enters through when it \emph{composes} with internal sources: 'sph', 'cyl', 'rec' (blank auto-selects from \pp{geometry}/\pp{rmax})\\
+ext\_intensity     & -999   & Band mean intensity $J$ of the isotropic external field; $>0$ switches the composition on\\
+\bottomrule
+\end{longtable}
+An internal source (single or multiple) and an isotropic external field can
+illuminate the same system in one run.  The composition is active when
+$\code{nsource}\ge1$ coexists with $\code{ext\_intensity}>0$ and
+\pp{source\_geometry} is \emph{not} one of the \code{external\_*} external-only
+shorthands (those remain the single-field path, unchanged).  The luminosity
+entering the grid from an isotropic field of mean intensity $J$ across an
+illuminated boundary of area $A_{\rm surface}$ is $\pi J A_{\rm surface}$, so
+the run carries
+\begin{equation}
+  L_{\rm tot}=L_{\rm int}+L_{\rm ext}
+             =\sum_i L_i + \pi\,J\,A_{\rm surface},
+\end{equation}
+with $A_{\rm surface}=4\pi(\code{rmax}\cdot d_{\rm cm})^2$ for \code{'sph'},
+the six box faces for \code{'rec'} (the two $z$ faces under \pp{xy\_periodic}), and the barrel plus the two end caps for
+\code{'cyl'} ($d_{\rm cm}$ is the distance-unit conversion).  Each packet is
+drawn internal-or-external with probability $L_{\rm int}:L_{\rm ext}$, the
+direct peel-off is routed to the internal or the external-boundary estimator
+according to the packet's origin, and the output is normalized to
+$L_{\rm tot}$.  Because energy is additive, a composed run reproduces the
+internal-only run plus the external-only run.  The composition is rejected at
+setup together with \pp{use\_stokes} and with the $(a,g)$/$\tau$ scans.
+
+\subsection{Dust and scattering}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+albedo             & 0.3253 & Dust single-scattering albedo $a$\\
+hgg                & 0.6761 & Henyey--Greenstein asymmetry $g$\\
+cext\_dust         & 1.6059e-21 & Dust extinction per H nucleus [cm$^2$]\\
+scatt\_mat\_file   & '\,'   & Tabulated Mueller matrix (\file{data/mueller\_*.dat}); enables Stokes\\
+use\_stokes        & .true. & Stokes polarization; forced off when no matrix file is given\\
+\bottomrule
+\end{longtable}
+Without \pp{scatt\_mat\_file} the code falls back to the Henyey--Greenstein
+phase function with the scalar \pp{albedo} and \pp{hgg}.
+
+\subsection{Optical depth and density}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+taumax             & -999  & Radial optical depth, center $\to$ outer edge (sets the density scale)\\
+tauhomo            & -999  & Optical depth of the volume-equivalent homogeneous medium\\
+density\_file      & '\,'  & 3-D density cube (FITS/HDF5); $\rho\kappa = n\,C_{\rm ext}\,d_{\rm cm}$\\
+reduce\_factor     & 1     & Down-sampling factor for the density file\\
+centering          & 0     & Re-centering mode for the density file\\
+density\_zscale, density\_rscale, density\_powerlaw\_index & NaN & Analytic density modulations for 'sphere', 'cylinder', and 'Plummer'\\
+\bottomrule
+\end{longtable}
+
+\subsection{Peel-off observers}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+nobs               & 1     & Number of observers\\
+nxim, nyim         & 129   & Image pixels\\
+dxim, dyim         & NaN   & Pixel size (auto-sized to cover the grid if unset)\\
+distance           & NaN   & Observer distance; renormalizes (obsx,obsy,obsz)\\
+inclination\_angle, position\_angle, phase\_angle & NaN & Observer angles [deg] (arrays)\\
+alpha, beta, gamma & NaN   & Euler rotation angles [deg] (alternative)\\
+obsx, obsy, obsz   & NaN   & Explicit observer direction (alternative)\\
+\bottomrule
+\end{longtable}
+An image is peeled off toward each observer when \code{nxim} and \code{nyim}
+are positive, for up to \code{MAX\_OBSERVERS = 181} observers in one run.
+Angle conventions are given in \file{docs/MoCafe\_Geometry.pdf}.
+
+\subsection{Output control}
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+file\_format       & 'hdf5' & 'hdf5' or 'fits'; authoritative for the container\\
+out\_file          & '\,'   & Output file name (derived from the input name if empty); a directory part is kept for the main file and every derived file\\
+out\_bitpix        & -32    & FITS bitpix ($-32$ float32, $-64$ float64)\\
+save\_direc0       & .false.& Also write the unattenuated direct image \code{Direct0}\\
+output\_normalization & 'luminosity' & Output normalization\\
+sightline\_tau     & .false.& Also write a sight-line optical-depth map for each pixel\\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Single-Run Scans}
+%=============================================================================
+One Monte-Carlo run yields the scattered image over a whole grid of scattering
+parameters.  Both scans are restricted to the no-Stokes Henyey--Greenstein path
+(\pp{use\_stokes}${}={}$\code{.false.}); combining either with Stokes is a fatal
+configuration.  Neither scan consumes extra random numbers, so the forward
+random walk is untouched and the slice at the simulated point reproduces a
+stand-alone run bit for bit.  The derivations are collected in
+\file{docs/MoCafe\_agtau\_scan.pdf}.
+
+\subsection{Albedo and asymmetry $(a,g)$ scan --- Seon (2010)}
+\nopagebreak
+\begin{center}
+\begin{tabular}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule
+use\_ag\_list      & .false.& Enable the $(a,g)$ scan $\to$ \code{scatt}$(x,y,a,g)$\\
+albedo\_list       & NaN    & Albedo grid (empty $\to$ 0.1 \ldots 1.0)\\
+hgg\_list          & NaN    & Asymmetry grid (empty $\to$ 0.0 \ldots 0.9)\\
+\bottomrule
+\end{tabular}
+\end{center}
+Photons are tracked with the single simulated asymmetry $g_0={}$\pp{hgg} (a
+value of $0.4$--$0.5$ works well over the usual grid).  Each packet carries the
+reweighting factors
+\begin{equation}
+  A_a = a^{k},\qquad
+  W_g = \prod_{j=1}^{k}\frac{\Phi(\mu_j\,|\,g)}{\Phi(\mu_j\,|\,g_0)},
+\end{equation}
+after $k$ scatterings, where $\Phi$ is the Henyey--Greenstein phase function,
+so the scattered peel-off becomes a 4-D image.  The expensive quantities of
+each event (the optical depth toward the observer, the $1/r^2$ factor, the
+pixel binning) are computed once and reused over the whole $n_a\times n_g$
+grid.  The \code{Direct} and \code{Direct0} images are independent of $a$ and
+$g$ and stay 2-D.
+
+\subsection{Polychromatic optical-depth $(\tau)$ scan --- Jonsson (2006)}
+\nopagebreak
+\begin{center}
+\begin{tabular}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule
+use\_tau\_list     & .false.& Enable the $\tau$ scan $\to$ adds a $\tau$ axis\\
+tau\_list          & NaN    & Target taumax values (empty $\to$ $\sqrt{2}$-spaced $\tau/\tau_{\max}$ in $[0.5,2]$; the reference taumax is inserted automatically)\\
+\bottomrule
+\end{tabular}
+\end{center}
+Photons are tracked at the reference $\tau_0$ --- \pp{taumax} if set, otherwise
+\pp{tauhomo}, so the reference follows the grid normalization.  For each target
+$\tau_t$ the medium is treated as grey-rescaled by $s_t=\tau_t/\tau_0$, and
+each free-path segment of optical depth $\tau_k$ multiplies the weight
+\begin{equation}
+  W_\tau(t)\;\longleftarrow\;W_\tau(t)\;s_t\,e^{(1-s_t)\tau_k}
+\end{equation}
+(Jonsson 2006, eq.~31), applied before the peel-off; the peel attenuation is
+$e^{-s_t\tau_{\rm obs}}$.  The contribution therefore factorizes into an
+$(a,g,\tau)$ outer product evaluated once per event, and the two scans combine:
+
+\begin{center}
+\begin{tabular}{>{\ttfamily\small}p{0.30\textwidth}>{\small\raggedright\arraybackslash}p{0.55\textwidth}}
+\toprule
+\textrm{Flags} & \textrm{Scattered / direct images}\\
+\midrule
+(neither)          & \code{scatt}$(x,y)$\\
+use\_ag\_list      & \code{scatt}$(x,y,a,g)$\\
+use\_tau\_list     & \code{scatt}$(x,y,\tau)$ and \code{direc}$(x,y,\tau)$\\
+both               & \code{scatt}$(x,y,a,g,\tau)$ and \code{direc}$(x,y,\tau)$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Unlike the $(a,g)$ case the direct beam is $\tau$-dependent and gains a $\tau$
+axis, while \code{Direct0} stays 2-D.  The variance grows as $\tau/\tau_0$
+departs from unity, so keep \pp{tau\_list} within a factor of about 2--3 of the
+reference and place the reference near the middle of the list.  The scan works
+with internal point and extended sources as well as with external illumination,
+whose direct peel-off estimators are $\tau$-aware.
+
+%=============================================================================
+\section{Clumpy Medium}
+%=============================================================================
+With \pp{grid\_type}${}={}$\code{'clump'} a sphere of radius \pp{rmax} holds
+$N$ discrete, non-overlapping spherical dust clumps; the space between clumps
+is vacuum, and \pp{rmin} carves an inner cavity.  Clumps are placed by Random
+Sequential Addition on a linked-list hash grid, and the transport uses
+ray--sphere intersection combined with an Amanatides--Woo traversal of a CSR
+acceleration grid.  Only the two ray-tracing routines are replaced: scattering
+and peel-off are shared with the Cartesian path.  The medium is dust only.
+
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+rmax               & -999  & Outer sphere radius (required)\\
+clump\_radius      & -1    & Radius of one clump (required for a generated population)\\
+clump\_f\_cov / \_f\_vol / \_N\_clumps & -1 & Clump count --- specify exactly one\\
+clump\_tau0        & -1    & Optical depth of one clump, center $\to$ surface ($\kappa=\tau_0/r_c$)\\
+clump\_ndust / clump\_nH & -1 & Dust or hydrogen density inside a clump ($\kappa = n\,C_{\rm ext}\,d_{\rm cm}$)\\
+rmin               & 0.0   & Inner cavity radius (with clump\_fully\_inside${}={}$.false.\ it bounds the centers only)\\
+clump\_fully\_inside & .true.& Require every clump to lie entirely inside the shell; .false.: only the centers, chords cut at \pp{rmax}\\
+cone\_opening      & 0.0   & Biconical placement half-angle [deg] (0 $\to$ the full sphere)\\
+clump\_input\_file & '\,'  & Load a clump population instead of generating one\\
+save\_clump\_info  & .false.& Write the generated clump table to \file{<base>\_clumps}\\
+clump\_radius\_profile, clump\_density\_profile, clump\_number\_profile & 'constant' & 'constant', 'powerlaw', 'gaussian', 'exponential', or 'file', each with \code{*\_alpha} and \code{*\_r0}\\
+clump\_profile\_file & '\,'& Tabulated radial profile\\
+\bottomrule
+\end{longtable}
+If no clump opacity is given, \pp{taumax} or \pp{tauhomo} sets it: the
+opacity of every clump is scaled by one factor so that the realized population
+meets the target.  In a clumpy medium \pp{taumax} is the radial optical depth
+from the center to \pp{rmax} averaged over all directions, computed exactly for
+each clump; it is not the depth along the single $+z$ ray used by the Cartesian
+and AMR media.  A clump table fixes
+positions, radii and opacities (\pp{taumax}/\pp{tauhomo} still rescale them):
+the generation keys stop the run when given with it, and so does a table with
+overlapping clumps or, with \pp{clump\_fully\_inside}, a clump that crosses
+\pp{rmax} or \pp{rmin} (touching and tangent clumps are accepted).  Random Sequential Addition is reliable up to a volume filling
+factor of about $0.35$; beyond that the placement jams and MoCafe aborts with
+guidance.  Populations can also be generated externally:
+\begin{lstlisting}[style=sh]
+python python/make_clumps.py --single --rmax 1.0 --clump-radius 1.0 \
+       --tau0 1.0 --out clump.fits        # one centered giant clump
+python python/make_clumps.py --rmax 1.0 --clump-radius 0.1 --f-cov 1.0 \
+       --tau0 1.0 --out clumps.fits       # uniform random population
+\end{lstlisting}
+Algorithm memo: \file{docs/MoCafe\_clump.pdf}; examples in
+\file{examples/clump\_sphere/}.
+
+%=============================================================================
+\section{AMR Octree Mode}
+%=============================================================================
+With \pp{grid\_type}${}={}$\code{'amr'} an adaptive octree is read from a
+generic AMR file produced by the Python builders or converters.  The tree, the
+neighbor table, and the leaf opacities are held in MPI shared memory, and the
+transport walks the octree through the neighbor table.  As in the clumpy case
+only the ray tracers are replaced; grey dust scattering is leaf-independent and
+is shared with the Cartesian path.  The medium is dust only, and
+\code{amr\_type='ramses'} is rejected --- convert the snapshot first.
+
+\begin{longtable}{P D X}
+\toprule
+\textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
+\midrule \endhead
+amr\_type          & 'generic'& Only 'generic' is accepted\\
+amr\_file          & '\,'   & Generic AMR file (\file{.h5}, \file{.hdf5}, \file{.fits}, \file{.fits.gz}, \file{.dat})\\
+dust\_model        & 'global\_dgr' & Leaf opacity model (below)\\
+relative\_DGR      & 1      & Dust-to-gas ratio relative to that of the grain model (\code{cext\_dust} is per H; 1 keeps it)\\
+Z\_global          & 0.0134 & Uniform metallicity for 'laursen09' when there is no metallicity column\\
+Z\_ref             & 0.0134 & Reference solar metallicity\\
+f\_ion\_dust       & 0.3    & Ionized-to-neutral dust-to-gas ratio: 0.3 for photoionized H\,\textsc{ii} gas, 0.01 the Laursen et al.\ (2009) average for all ionized gas of a galaxy simulation\\
+\bottomrule
+\end{longtable}
+The dust scale is fixed by normalizing to \pp{taumax} (a radial pole sight
+line) or \pp{tauhomo} (the volume average); for an asymmetric model prefer
+\pp{tauhomo}.
+
+\subsection{Generic AMR file format}
+A binary table (FITS or HDF5) or a text file, with the mandatory columns read
+by name (an index fallback handles legacy files): \code{x}, \code{y}, \code{z}
+(leaf-cell centers, in \pp{distance\_unit}), \code{level} (octree refinement
+level), and \code{nH} (hydrogen number density in cm$^{-3}$; the aliases
+\code{dens} and \code{gasDen} are accepted).  Optional columns are
+\code{metallicity}, \code{xHI} (neutral fraction), and \code{ndust} (dust
+pseudo-density).  Header keywords: \code{BOXLEN}, \code{ORIGINX/Y/Z}, and
+\code{NAXIS2} (the number of leaves).  Temperature and velocity columns are
+ignored.  A text file starts with the record \code{nleaf boxlen}, followed by
+one record per leaf holding \code{x y z level nH} (further columns are
+ignored); blank records and records starting with \code{\#} or \code{!} are
+skipped.  The box of the mesh (\code{BOXLEN}) replaces \pp{xmax},
+\pp{ymax}, \pp{zmax} of the input; a given \pp{rmax} does not change this box
+and only sets the radius of a source geometry.
+
+\subsection{Leaf dust models}
+\nopagebreak
+\begin{center}
+\begin{tabular}{>{\ttfamily\small}p{0.16\textwidth}>{\small}p{0.22\textwidth}>{\small\raggedright\arraybackslash}p{0.46\textwidth}}
+\toprule
+\textrm{dust\_model} & \textrm{Required columns} & \textrm{Leaf opacity}\\
+\midrule
+global\_dgr & nH & $n_{\rm H}\,C_{\rm ext}\,{\rm DGR}_{\rm rel}\,d_{\rm cm}$\\
+from\_file  & ndust & $n_{\rm dust}\,C_{\rm ext}\,d_{\rm cm}$\\
+laursen09   & metallicity \emph{and} xHI & $(Z/Z_{\rm ref})(n_{\rm HI}+f_{\rm ion}n_{\rm HII})\,C_{\rm ext}\,{\rm DGR}_{\rm rel}\,d_{\rm cm}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The \code{laursen09} model requires an explicit \code{xHI} column; deriving the
+neutral fraction from a temperature under collisional ionization equilibrium is
+deferred.  Algorithm memo: \file{docs/MoCafe\_amr.pdf}; examples in
+\file{examples/amr\_sphere/}, \file{examples/amr\_tng/}, and
+\file{examples/amr\_ramses/}.
+
+%=============================================================================
+\section{Converters and Python Tools}
+%=============================================================================
+The octree builders and converters live under \file{python/AMR\_grid/} and all
+write the same dust-only schema; gas velocity and temperature are neither read
+nor written.
+
+\begin{longtable}{Q Y}
+\toprule
+\textrm{Tool} & \textrm{Description}\\
+\midrule \endhead
+AMR\_grid.py & In-memory \code{AMRGrid} octree builder: uniform or density-gradient refinement, setters for the density, metallicity, neutral fraction, and dust density, and FITS/HDF5/text writers (with a module-level \code{write\_leaves} for flat leaf arrays)\\
+make\_amr\_sphere.py & Generic AMR dust sphere (uniform level or radially refined) for validation\\
+convert\_ramses\_to\_generic.py & Parses a native RAMSES output (\file{amr\_*}/\file{hydro\_*} Fortran-unformatted files) directly, without \code{yt}\\
+convert\_illustris\_to\_generic.py & Reads a local Illustris-TNG gas cutout or downloads one through the TNG.org API, converts comoving and $h$-scaled units to physical kpc and $n_{\rm H}$, builds an octree, and assigns \code{nH}, \code{metallicity}, and \code{xHI} by Voronoi nearest neighbor\\
+\bottomrule
+\end{longtable}
+
+\begin{lstlisting}[style=sh]
+python python/AMR_grid/convert_ramses_to_generic.py output_00042 \
+       -o sim.fits --output-unit kpc --metallicity-index 6 --emit-ndust
+
+python python/AMR_grid/convert_illustris_to_generic.py cutout.hdf5 \
+       -o galaxy.h5 --grid-type amr --level-max 7 --boxsize 60 --emit-ndust
+\end{lstlisting}
+The RAMSES converter takes \code{--snapnum}, \code{--output-unit}, the hydro
+variable indices (\code{--density-index}, \code{--metallicity-index},
+\code{--ionization-index}), and \code{--emit-ndust} (with \code{--Z-ref} and
+\code{--f-ion}) to precompute the \code{ndust} column.  The Illustris converter
+takes \code{--grid-type} (\code{amr} or \code{uniform}), \code{--level-min} and
+\code{--level-max} (3 and 7), \code{--dens-threshold} (0.3),
+\code{--match-resolution}, \code{--center}, \code{--boxsize},
+\code{--metallicity}, \code{--sfr-mask}, and the API arguments
+\code{--api-key}, \code{--simulation}, \code{--snap}, \code{--subhalo-id}.
+
+\paragraph{Reading the output.}  \file{python/mocafe\_io.py} is the Python
+counterpart of the Fortran I/O facade and is file-compatible with LaRT's
+\file{lart\_io.py}.  It exposes a \code{MoCafeFile} with the accessors
+\code{.scattered}, \code{.direct}, \code{.direct0}, \code{.total},
+\code{.stokes}, and \code{.tau\_dust}; the scan slicers
+\code{.scattered\_at(a=,g=,tau=)} and \code{.direct\_at(tau=)}; and a helper
+\code{find\_mocafe\_outputs(stem)} that resolves the suffixes of a run.  Command-line verbs: \code{info}, \code{peek},
+\code{convert}.
+\begin{lstlisting}[style=sh]
+python python/mocafe_io.py info out_obs.h5
+python python/mocafe_io.py convert out_obs.h5 out_obs.fits.gz
+\end{lstlisting}
+
+%=============================================================================
+\section{Output Products}
+%=============================================================================
+\pp{file\_format} is authoritative: if the extension of \pp{out\_file}
+disagrees with it, MoCafe rewrites the extension (with a warning) so that the
+main file and every derived file share one container.  Setting
+\code{out\_file = '*.fits.gz'} alone is not enough --- select the container with
+\pp{file\_format}.  Without \pp{out\_file} the files are named after the
+input file (\file{model.in} $\to$ \file{model\_obs.h5}) in the launch
+directory; with \code{out\_file = 'dir/x.h5'} the main file and every derived
+file (\file{dir/x\_tau.h5}, \file{dir/x\_stokes.h5}, \file{dir/x\_001.h5}
+for several observers, \file{dir/x\_clumps.h5}) are written in \file{dir/},
+which must exist; a run that cannot create an output file stops with a
+message.  HDF5 mirrors the FITS HDU layout: each image HDU becomes a
+group named after its \code{EXTNAME} with a \code{data} dataset, and FITS
+keywords become group attributes (\code{/Scattered/data} and
+\code{/Scattered/@XMAX}), written in the same section order.
+
+\begin{longtable}{P D X}
+\toprule
+\textrm{Suffix} & \textrm{Written when} & \textrm{Contents}\\
+\midrule \endhead
+\_obs      & always & Observer images: \code{Scattered}, \code{Direct}, and (with save\_direc0) \code{Direct0}, plus the scan axes when a scan is active\\
+\_obs\_tau & sightline\_tau & Sight-line optical-depth map\\
+\_stokes   & use\_stokes & Stokes $I,Q,U,V$ images\\
+\_NNN      & nobs $>1$ & One file per observer, numbered\\
+\bottomrule
+\end{longtable}
+With \pp{file\_format}${}={}$\code{'hdf5'} these carry the \file{.h5}
+extension, and with \code{'fits'} the \file{.fits.gz} extension.  The clump
+table written by \pp{save\_clump\_info} follows the same rule.
+
+%=============================================================================
+\section{Worked Examples}
+%=============================================================================
+\begin{longtable}{Q Y}
+\toprule
+\textrm{Directory} & \textrm{Shows}\\
+\midrule \endhead
+examples/point\_source, uniform\_source & Cartesian grids with a point and an extended internal source\\
+examples/external\_sph, external\_cyl, external\_rec & Isotropic external illumination through the three boundaries\\
+examples/external\_Plummer, external\_rexp, external\_powerlaw & Analytic dust-density profiles under external illumination\\
+examples/agtau\_list & The $(a,g)$ and $\tau$ single-run scans, with a notebook\\
+examples/clump\_sphere & Clumpy medium (uniform, profile, cone, and file-loaded) validated against the smooth sphere\\
+examples/amr\_sphere & AMR octree sphere against the Cartesian reference\\
+examples/amr\_tng & Illustris-TNG cutout $\to$ converter $\to$ MoCafe AMR\\
+examples/amr\_ramses & RAMSES $\to$ converter $\to$ MoCafe AMR (template)\\
+\bottomrule
+\end{longtable}
+Each directory holds a \file{run.sh} showing the typical invocation and
+\file{plot\_*.py} scripts that read the output with \file{python/mocafe\_io.py}.
+There is no unit-test suite: validation is by reference comparison.  The
+established checks are that a scan slice at the simulated point is
+bit-identical to a stand-alone run, that the clumpy and AMR media reproduce the
+homogeneous Cartesian sphere within Monte-Carlo noise, and that every Cartesian
+example stays bit-identical after any change to the shared peel-off routines.
+
+\subsection{A minimal input file}
+\begin{lstlisting}[style=nml]
+&parameters
+ par%no_photons      = 1.0e6
+ par%source_geometry = 'point'
+ par%geometry        = 'sphere'
+ par%rmax            = 1.0
+ par%nr              = 65
+ par%taumax          = 1.0
+ par%albedo          = 0.4
+ par%hgg             = 0.5
+ par%use_stokes      = .false.
+ par%distance_unit   = ''
+ par%distance        = 1.0e5
+ par%nxim            = 129
+ par%nyim            = 129
+ par%save_direc0     = .true.
+/
+\end{lstlisting}
+
+%=============================================================================
+\section{Algorithm Notes}
+%=============================================================================
+\paragraph{Photon packets and weights.}  Each packet carries a weight $w$,
+initially $L/N_{\rm phot}$ in units of \pp{luminosity}.  Scattering multiplies
+the weight by the albedo $a$ instead of terminating the packet, so packets are
+immortal in the scattering sense and every history contributes to all
+scattering orders.
+
+\paragraph{Forced first scattering and the reduced weight.}  With
+\pp{use\_reduced\_wgt} (the default) the first interaction is forced to occur
+inside the medium.  The optical depth $\tau_0$ from the birth point to the grid
+boundary is obtained by a ray trace, the first free path is drawn from the
+truncated exponential
+\begin{equation}
+  \tau = -\ln\!\big[1-U\,(1-e^{-\tau_0})\big],\qquad U\sim\mathcal{U}(0,1),
+\end{equation}
+and the weight is reduced by the escape-corrected factor $1-e^{-\tau_0}$.  The
+escaping fraction is accounted for separately by the direct peel-off, so the
+estimator stays unbiased while the variance of the scattered image at low
+optical depth drops sharply.
+
+\paragraph{Peeling-off (next-event estimation).}  At every scattering site a
+deterministic contribution is sent toward each observer: the packet weight
+times the phase-function value for the scattering angle toward the observer,
+times $e^{-\tau_{\rm obs}}$ with $\tau_{\rm obs}$ integrated along the line of
+sight to the system boundary, times the $1/r^2$ and solid-angle factors of the
+observer geometry.  The unscattered beam is treated the same way at birth and
+is tallied as \code{Direct} (attenuated) and, optionally, \code{Direct0}
+(unattenuated).  The observer-side optical depth is integrated through the same
+ray-tracing procedure pointer as the transport, which is why the Cartesian,
+clumpy, and octree media share one peel-off implementation.
+
+\paragraph{Scattering.}  Without a Mueller-matrix file the deflection cosine is
+drawn from the Henyey--Greenstein distribution with the asymmetry \pp{hgg} and
+the azimuth is uniform.  With \pp{scatt\_mat\_file} the tabulated matrix
+elements $S_{11}$ through $S_{34}$ are normalized by the $S_{11}$ integral and
+an alias table gives $O(1)$ sampling of $\cos\theta$; the Stokes vector is
+rotated into the scattering plane, multiplied by the Mueller matrix, and
+rotated back, and the peel-off uses the same matrix evaluated at the
+observer direction.
+
+\paragraph{Parallelism and accumulation.}  In master--slave mode rank~0 hands
+out batches of \pp{num\_send\_at\_once} photons, which suits configurations
+where the cost of a photon varies strongly (deep clouds, external
+illumination); equal-share mode instead gives rank $r$ the photons
+$r+1, r+1+n_{\rm proc},\ldots$ with lower overhead and exact reproducibility.
+The observer images are combined with an MPI reduction and normalized on rank~0
+before being written.  Read-only arrays --- the scattering matrix, the density
+grid, the clump table, and the octree --- are held in MPI-3 shared memory, one
+copy per node.
+
+\medskip\noindent
+Full derivations and conventions: \file{docs/MoCafe\_Geometry.pdf} (rotation
+angles and image-plane geometry), \file{docs/output\_definitions.pdf} (output
+image definitions), \file{docs/MoCafe\_agtau\_scan.pdf} (the two scans),
+\file{docs/MoCafe\_clump.pdf} (the clumpy medium), and
+\file{docs/MoCafe\_amr.pdf} (the octree).
+
+%=============================================================================
+\section*{References}
+\addcontentsline{toc}{section}{References}
+%=============================================================================
+\begin{itemize}\small
+\item Seon, K.-I. \& Draine, B.~T. 2016, ApJ, 833, 201 --- dust radiative
+      transfer and scattered-light modeling by the author.
+\item Seon, K.-I. \& Kim, C.-G. 2020, ApJS, 250, 9 --- Monte-Carlo radiative
+      transfer in a turbulent medium.
+\item Seon, K.-I. 2010, PKAS, 25, 177 --- the $(a,g)$ single-run scan.
+\item Jonsson, P. 2006, MNRAS, 372, 2 --- the polychromatic optical-depth scan
+      (SUNRISE).
+\item Laursen, P., Sommer-Larsen, J., \& Andersen, A.~C. 2009, ApJ, 704, 1640
+      --- the metallicity- and ionization-dependent dust model.
+\item Amanatides, J. \& Woo, A. 1987, Eurographics~'87 --- fast voxel
+      traversal.
+\item Henyey, L.~G. \& Greenstein, J.~L. 1941, ApJ, 93, 70 --- the scattering
+      phase function.
+\end{itemize}
+
+\end{document}

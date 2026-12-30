@@ -1,0 +1,287 @@
+%% MoCafe — Clumpy dust medium (dust-only).
+%% Author: Kwang-Il Seon
+%% Written 2026-05-30 for kiseon_memo.cls.
+\documentclass[english,a4paper]{kiseon_memo}
+\synctex=1
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{microtype}
+
+\newcommand{\rd}{\mathrm{d}}
+\newcommand{\ee}{\mathrm{e}}
+\newcommand{\obs}{\mathrm{obs}}
+\newcommand{\kc}{\kappa_{\mathrm c}}
+\newcommand{\rc}{r_{\mathrm c}}
+\newcommand{\fcov}{f_{\mathrm{cov}}}
+\newcommand{\fvol}{f_{\mathrm{vol}}}
+\newcommand{\Ncl}{N_{\mathrm{cl}}}
+
+\begin{document}
+
+\title{The Clumpy Dust Medium in MoCafe}
+\author{Kwang-Il Seon}
+\date{2026-05-30}
+\maketitle
+
+\begin{abstract}
+MoCafe's clumpy-medium mode (\texttt{par\%grid\_type = 'clump'}) replaces the
+Cartesian density grid with a population of $\Ncl$ non-overlapping spherical
+dust clumps of radius $\rc$ placed inside a sphere of radius $R$; the
+inter-clump space is vacuum.  The clumps are discrete spheres (not a two-phase
+or continuous medium), implemented with the placement and ray-tracing routines
+ported from LaRT but stripped to grey dust radiative transfer:
+because the dust opacity is frequency-independent, no Doppler width, Voigt
+profile, frequency tracking, or velocity field is needed, and the clump
+subsystem reduces to pure geometry plus a scalar opacity for each clump.  The
+scattering and peeling-off physics are shared verbatim with the Cartesian
+dust path; only the optical-depth integration differs.  This memo records the
+model, the clump-count and opacity calibration, the Random-Sequential-Addition
+placement, the CSR/DDA accelerated ray-tracer, and the validation against a
+homogeneous sphere.
+\end{abstract}
+
+\section{Model}
+A point or extended source illuminates $\Ncl$ spherical dust clumps, each of
+radius $\rc$ (possibly varying with clump-center radius via a profile) and grey
+dust opacity $\kc$ (extinction per unit path length).  Clump centers lie in the
+spherical shell $r_{\min}\le r\le R$, where $R=$ \texttt{par\%rmax} and
+$r_{\min}=\max(0,\texttt{par\%rmin})$; with $r_{\min}=0$ the shell is a full
+ball.  Outside the clumps the medium is vacuum, so a photon alternates between
+\emph{vacuum flight} (find the next clump it enters) and \emph{clump traversal}
+(accumulate $\kc\,\ell$ along the chord of length $\ell$).  No opacity, and
+hence no interaction, occurs between clumps.
+
+\section{Clump count}
+For uniform clumps the realized covering and volume filling factors of $\Ncl$
+clumps in the shell are
+\begin{equation}
+  \fvol = \frac{\Ncl\,\rc^{3}}{R^{3}-r_{\min}^{3}},
+  \qquad
+  \fcov = \frac{3}{4}\,
+          \frac{\Ncl\,\rc^{2}}{R^{2}+R\,r_{\min}+r_{\min}^{2}} ,
+  \label{eq:fvolfcov}
+\end{equation}
+so that $\fvol = \tfrac{4}{3}\,\fcov\,\rc/R$ for $r_{\min}=0$.  The user
+specifies exactly one of \texttt{clump\_N\_clumps}, \texttt{clump\_f\_vol}, or
+\texttt{clump\_f\_cov}; the other two follow from \eqref{eq:fvolfcov}.  When a
+radial \emph{number} profile $n_{\mathrm{cl}}(r)\propto$ \texttt{shape}$(r)$ is
+active, $\Ncl$, $\fvol$, and $\fcov$ are obtained by quadrature of
+$n_{\mathrm{cl}}(r)$ over the shell (the line-of-sight definition of $\fcov$).
+Reliable random placement requires $\fvol\lesssim0.35$ (three-dimensional
+jamming $\approx0.38$); MoCafe aborts with guidance if the placement stalls.
+
+\section{Clump opacity}
+The grey dust opacity $\kc$ of a clump is set, in priority order, by one of
+\begin{equation}
+  \kc = \frac{\tau_{0}}{\rc}
+  \quad(\texttt{clump\_tau0}),
+  \qquad
+  \kc = n\,C_{\mathrm{ext}}\,\ell_{\mathrm{cm}}
+  \quad(\texttt{clump\_ndust} \text{ or } \texttt{clump\_nH}),
+  \label{eq:kappa}
+\end{equation}
+where $\tau_{0}$ is the dimensionless dust optical depth from a clump's center
+to its surface, $C_{\mathrm{ext}}=$ \texttt{par\%cext\_dust} is the dust
+extinction per H, and $\ell_{\mathrm{cm}}=$ \texttt{par\%distance2cm} converts
+code length to cm (the same $n\,C_{\mathrm{ext}}\,\ell_{\mathrm{cm}}$ used by the
+Cartesian grid).  Alternatively the population is calibrated to a system-level target
+$\tau_{\max}$ or $\tau_{\mathrm{homo}}$ (in this priority order; a direct
+opacity input above takes precedence).  The opacity is first back-solved from
+the expected population,
+\begin{equation}
+  \kc = \frac{\tau_{\mathrm{target}}}{\mathrm{GF}},\qquad
+  \mathrm{GF} = \frac{\Ncl\,\rc^{3}}{R^{2}+R\,r_{\min}+r_{\min}^{2}}
+  \quad(\text{uniform}),
+\end{equation}
+with the profile-mode geometric factor obtained by quadrature; after placement
+every $\kc^{(i)}$ is multiplied by one factor so that the realized scalar
+below meets the target exactly.  A loaded table is rescaled the same way.  A
+positive target with no realized opacity stops the run.
+
+\paragraph{System scalars.}
+Both scalars count the dust inside $R$.  With $f(r)$ the fraction of the shell
+of radius $r$ inside clump $i$ (center distance $d_i$),
+\begin{equation}
+  f(r) = 1 \;\;(r < \rc - d_i),\qquad
+  f(r) = \frac{\rc^{2}-(r-d_i)^{2}}{4\,d_i\,r}\;\;(|d_i-\rc| < r < d_i+\rc),
+\end{equation}
+MoCafe reports
+\begin{align}
+  \tau_{\max} &= \sum_{i} \kc^{(i)} \int_{0}^{R} f(r)\,\rd r
+              = \sum_i \frac{\kc^{(i)}}{4\pi}\int_{V_i,\,r\le R}\frac{\rd V}{r^{2}},
+  \label{eq:taumax}\\
+  \tau_{\mathrm{homo}} &= \sum_{i} \kc^{(i)}\,\frac{V_i}{V_{\mathrm{shell}}}\,(R-r_{\min})
+     = \sum_i \frac{3\,\kc^{(i)}\int_0^R f(r)\,r^{2}\,\rd r}{R^{2}+R\,r_{\min}+r_{\min}^{2}},
+  \label{eq:tauhomo}
+\end{align}
+with $V_i$ the part of clump $i$ inside $R$.  $\tau_{\max}$ is the radial optical
+depth from the center to $R$ averaged over all directions, computed for each
+clump exactly rather than from a sample of directions (a sample can miss a small
+clump).  For a whole clump
+$\int_0^R f\,\rd r = \rc/2 + \big((\rc^{2}-d^{2})/(4d)\big)\ln|(d+\rc)/(d-\rc)|$,
+which is $\rc$ at $d=0$, $\rc/2$ at $d=\rc$ and $\rc^{3}/(3d^{2})$ for
+$d\gg\rc$; the code evaluates the integral by Gauss--Legendre quadrature in
+$s=r-d$ where the closed form would cancel (a small distant clump) and by the
+closed form elsewhere, to a relative error below $10^{-14}$.
+$\tau_{\mathrm{homo}}$ is the radial depth of the same dust spread uniformly over
+the shell.  In the uniform-isotropic limit both reduce to
+$\Ncl\,\rc^{3}\kc/(R^{2}+R\,r_{\min}+r_{\min}^{2}) = \tfrac{4}{3}\,\fcov\,\tau_0$.
+This $\tau_{\max}$ differs from that of the Cartesian and AMR media, which is the
+depth along the single $+z$ ray from the center; for a clump population that
+ray can miss every clump.
+
+\section{Placement: Random Sequential Addition}
+Clump centers are drawn one at a time and accepted only if the new clump does
+not overlap any previously placed one (\textsc{rsa}).  A linked-list hash grid
+with cells of side $\ge 2\,\rc^{\max}$ makes the overlap test $O(1)$: a trial
+center is checked only against clumps registered in its own cell and the 26
+neighbors (the 27-cell rule).  Uniform placement uses box rejection inside the
+shell; profile placement draws the center radius from the tabulated inverse CDF
+of $n_{\mathrm{cl}}(r)\,r^{2}$ and isotropic (or biconical) angles.  Placement
+runs once on the global root rank and is broadcast to one rank per node, then
+shared within the node through MPI-3 shared memory, so every node holds an
+identical clump layout.
+
+\section{Accelerated ray-tracing}
+\paragraph{CSR acceleration grid.}
+A uniform $C^{3}$ grid over the bounding box indexes the clumps in
+compressed-sparse-row form: a two-pass build fills \texttt{cg\_start} (the
+offset of each cell) and \texttt{cg\_list} (clump indices), registering each clump in every
+cell its bounding box overlaps.  The grid and the clump arrays live in MPI-3
+shared memory (one copy per node).
+
+\paragraph{Ray--sphere intersection.}
+For a ray $P(t)=\mathbf{p}+t\,\mathbf{k}$ and a clump centered at $\mathbf c$
+with radius $\rc$, writing $\mathbf{r}=\mathbf{p}-\mathbf{c}$, $a=\mathbf k\cdot\mathbf k$,
+$b=\mathbf r\cdot\mathbf k$ and $c=|\mathbf r|^{2}-\rc^{2}$, the roots of
+$a t^{2}+2bt+c=0$ have the quarter discriminant
+$D=b^{2}-ac=a\rc^{2}-|\mathbf r\times\mathbf k|^{2}$.  The two forms cancel in
+different places: $b^{2}-ac$ for a small distant clump, $a\rc^{2}-|\mathbf r\times\mathbf k|^{2}$
+near the surface.  The code takes the form with the smaller rounding bound and
+the roots $q/a$ and $c/q$ with $q=-b-\mathrm{sign}(b)\sqrt{D}$; when the bounds
+show that binary64 cannot give a relative error below $10^{-11}$ (a start
+within about $2\times10^{-4}\rc$ of the surface, a near-tangent ray, a clump
+smaller than about $4\times10^{-4}$ of its distance), the residual $c$ or the whole
+root is evaluated in 128-bit arithmetic from the original operands.  The chord
+of a clump whose entry lies ahead is $2\sqrt{D}/a$, not the difference of the
+two roots.  The run prints the share of the intersections that needed the
+128-bit steps.
+
+\paragraph{DDA traversal.}
+The next clump a ray will enter is found by stepping the ray through the CSR
+grid with the Amanatides \& Woo (1987) digital differential analyzer: the
+distances $t_{x},t_{y},t_{z}$ to the next cell face along each axis are advanced
+by $\Delta t_{x}=\Delta x/|k_{x}|$ (and similarly for $y,z$); at each cell every
+registered clump is tested and the nearest forward entry is kept.  Traversal
+stops once the cell-entry distance exceeds the best hit or the allowed length.
+
+\paragraph{Walks.}
+Every walk follows one ray from its fixed start point $\mathbf p$: each point
+of the walk is $\mathbf p+t\mathbf k$, and every root is taken on that ray and
+shifted by the distance $t$ already walked, so the rounding of earlier steps
+never enters a chord.  The clump just left is skipped in the next search, and a
+containing clump or an inward start on a clump surface is entered at zero
+distance.  A ray that starts outside the domain (a sight line of the optical
+depth map starts on the Cartesian box) enters it at the near-side root of the
+sphere.  Every chord is clipped to the domain and to the cap of the walk, so a
+clump that crosses $R$ (only with \texttt{clump\_fully\_inside = .false.})
+contributes its part inside the domain; a chord cut there, or one that begins
+at the search point, is evaluated from 128-bit roots of the clump and of the
+domain sphere, so that a short chord is never the difference of two rounded
+distances of order $R$.  An event needs dust: a transparent clump or a
+zero-length chord is passed even for a zero sampled depth.
+\texttt{raytrace\_to\_tau\_clump} advances the photon until a sampled optical
+depth is accumulated (the event point is inside the clump of the last chord);
+\texttt{raytrace\_to\_edge\_clump} sums $\kc\,\ell$ over every clump the line of
+sight crosses to the sphere surface (first flight and peeling-off).
+
+\paragraph{Step limit.}
+A ray crosses each clump at most once, so a legitimate walk has at most
+$2\Ncl+1$ segments; the walks stop at $4\Ncl+64$ steps, a failure detector, not
+a truncation of a physical path.  A walk that reaches it has met a geometry
+defect: the run stops and prints the start point, the direction, the distance
+reached and the clump holding the start, which reproduce the walk; a valid
+run never stops there.
+
+\section{Reuse of the dust physics}
+Clump mode swaps only the two ray-tracing procedure pointers
+(\texttt{raytrace\_to\_tau}, \texttt{raytrace\_to\_edge}); the forced first
+scattering, the Henyey--Greenstein (or Mueller-matrix) scattering, and the
+peeling-off to each observer are \emph{identical} to the Cartesian dust path.
+This is possible because the peel routines integrate the optical depth to the
+observer through the \texttt{raytrace\_to\_edge} pointer rather than calling the
+Cartesian routine directly; the default binding keeps the Cartesian results
+bit-identical.  The forced-first-scattering weight $1-\ee^{-\tau_{0}}$ uses the
+clump optical depth $\tau_{0}$ to the sphere edge along the emission direction,
+which is zero (the photon escapes unscattered) for sight lines that miss every
+clump.  The birth clump is identified at emission so a source inside a clump is
+handled correctly.
+
+\section{File I/O and the standalone generator}
+With \texttt{par\%save\_clump\_info} the population is written to a binary
+table (FITS or HDF5): columns \texttt{X, Y, Z} (centers) plus \texttt{R\_CLUMP}
+and \texttt{RHOKAP} when non-uniform, and header keywords
+\texttt{N\_CLUMPS, SPHERE\_R, RMIN, CL\_RAD, F\_VOL, F\_COV, TAU0, RHOKAP,
+RMAX, DISTUNIT, DIST\_CM}.  A pre-built population is read back through
+\texttt{par\%clump\_input\_file} (a \texttt{DENSITY}/\texttt{DENS} column is
+converted to opacity with $C_{\mathrm{ext}}\,\ell_{\mathrm{cm}}$), optionally
+rescaled so its realized $\tau_{\max}$ or $\tau_{\mathrm{homo}}$ matches a
+target.  A table fixes positions, radii and opacities, so the keys that
+prescribe a generated population (\texttt{clump\_radius},
+\texttt{clump\_N\_clumps}, \texttt{clump\_f\_vol}, \texttt{clump\_f\_cov},
+\texttt{clump\_tau0}, \texttt{clump\_ndust}, \texttt{clump\_nH},
+\texttt{cone\_opening}, the radial profiles, their coefficients and
+\texttt{clump\_profile\_file}) stop the run when given with it.  Every row
+needs finite coordinates, a finite radius $>0$ and a finite opacity $\ge 0$
+(zero is a transparent clump).  A table is also checked against the rules of
+the generator: an overlapping pair (center distance below
+$(r_i+r_j)(1-10^{-12})$) stops the run, touching clumps are accepted; with
+\texttt{clump\_fully\_inside = .true.} every clump must satisfy $d+r\le R$ and, with
+$r_{\min}>0$, $d-r\ge r_{\min}$ (relative tolerance $10^{-12}$, so tangent
+clumps are accepted); without it only the centers must lie in the shell (with
+the same tolerance).  The
+Python helper \texttt{python/make\_clumps.py} writes such files (uniform random
+populations or a single centered clump).
+
+\section{Validation}
+\paragraph{Homogeneous limit.}
+A single clump centered at the origin with $\rc=R$ and $\kc=\tau_{0}/R$ fills
+the sphere with uniform opacity, so it must reproduce the homogeneous dust
+sphere of radial optical depth $\tau_{0}$.  At $\tau_{0}=1$, albedo $0.5$,
+isotropic scattering and $2\times10^{6}$ photons, eight runs of each medium
+with independent seeds give the mean integrated images (the uncertainty is
+the standard error of the difference of the two means):
+\begin{center}
+\begin{tabular}{lccc}
+\hline
+quantity   & homogeneous & giant clump & rel.\ diff.\\
+\hline
+Scattered  & $6.38706\times10^{1}$ & $6.38809\times10^{1}$ & $+0.016\pm0.018\%$\\
+Direct     & $1.21791\times10^{2}$ & $1.21791\times10^{2}$ & $0$\\
+Direct0    & $3.31062\times10^{2}$ & $3.31062\times10^{2}$ & $0$\\
+mean scatterings & $2.20845$ & $2.20864$ & $+0.009\pm0.034\%$\\
+\hline
+\end{tabular}
+\end{center}
+The direct images are deterministic (one source point) and match exactly; the
+scattered totals and the mean numbers of scatterings agree within the
+Monte-Carlo noise (the scattered total of a single run scatters by $0.04\%$).
+More generally the clumpy result approaches the smooth sphere as
+$\fcov$ grows at fixed $\tau_{\mathrm{homo}}$.
+
+\section{Scope}
+Gas velocity and temperature are out of scope at this stage, so the LaRT
+Doppler width, Voigt profile, frequency tracking, clump velocities, and the
+Lyman-$\alpha$ resonance transfer are not ported.  The ray-tracer requires
+non-overlapping clumps (RSA enforces this, and an overlapping table stops the
+run).  With \texttt{clump\_fully\_inside = .false.} the generator places only
+the centers inside the shell, so $r_{\min}$ then bounds the centers and leaves
+no cavity; such a population is not available with dust emission or the
+$J_\lambda$ tally, which need the whole volume of each clump.
+
+\begin{thebibliography}{9}
+\bibitem{AW87} Amanatides, J., \& Woo, A. 1987, A Fast Voxel Traversal
+  Algorithm for Ray Tracing, in Eurographics '87, 3
+\end{thebibliography}
+
+\end{document}
