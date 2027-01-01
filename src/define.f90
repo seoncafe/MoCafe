@@ -293,11 +293,11 @@ public
      !--- still uses source_geometry='external_*'.  Blank = auto (from geometry/rmax).
      character(len=8)   :: ext_geometry  = ''
      !--- Stage 2: mean-intensity tally J_lambda(x,y,z) in each cell (Lucy 1999
-     !--- pathlength estimator); writes '<base>_jlam.<ext>'.  Requires
-     !--- use_sed and the plain Cartesian grid.
+     !--- pathlength estimator); writes '<base>_jlam.<ext>'.  Requires use_sed;
+     !--- not available with xy_periodic.
      logical            :: save_jlam       = .false.
      !--- Stage 3: dust thermal emission via the SEDust library (Mode 1, Lucy
-     !--- 1999; non-iterative first version).  Requires use_sed + save_jlam.
+     !--- 1999).  Requires use_sed, and save_jlam for the method 'lucy'.
      !--- par%luminosity must be the physical stellar luminosity in erg/s for
      !--- absolute dust temperatures.  Writes '<base>_dustsed.<ext>'.
      logical            :: use_dustemis     = .false.
@@ -376,10 +376,11 @@ public
      real(kind=wp)      :: dust_no_photons  = 1.0e6_wp
      real(kind=wp)      :: dust_tol         = 1.0e-3_wp
      !--- fast emission-table path (Stage 3 follow-up #3): interpolate the
-     !--- emission spectrum in the field-intensity scaling U over a fixed
-     !--- reference shape, instead of an exact SEDust solve per cell.  Much
-     !--- faster on large grids; approximate where the local spectral shape
-     !--- departs from the reference (hardened fields near sources).
+     !--- emission spectrum in the absorbed power U (relative to the reference
+     !--- field) over a fixed reference shape, instead of an exact SEDust solve
+     !--- in each cell.  Much faster on large grids; approximate where the local
+     !--- spectral shape departs from the reference (hardened fields near
+     !--- sources, cells heated by reddened light or infrared alone).
      logical            :: dust_fast_table  = .false.
      integer            :: dust_nU          = 40
      !--- single-temperature (equilibrium-only) SEDust solve: one mixture

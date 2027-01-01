@@ -25,22 +25,24 @@ import numpy as np
 
 CLIGHT_UM_HZ = 2.99792458e14   # c in um/s (for L_nu -> L_lambda)
 HC_OVER_K_UM = 1.43877687750393e4   # h c / k  [um K]
+TWO_HC2_SI = 1.191042972397188e-16  # 2 h c^2  [W m^2 sr^-1]
 
 
-def planck_shape(lam_um, T):
-    """B_lambda shape (arbitrary normalization), lambda in um."""
+def planck_lambda(lam_um, T):
+    """Planck function B_lambda [W m^-3 sr^-1], lambda in um."""
     lam = np.asarray(lam_um, dtype=np.float64)
     x = HC_OVER_K_UM / (lam * T)
     b = np.zeros_like(lam)
     ok = x < 700.0
-    b[ok] = 1.0 / (lam[ok] ** 5 * (np.exp(x[ok]) - 1.0))
+    b[ok] = TWO_HC2_SI / ((1.0e-6 * lam[ok]) ** 5 * np.expm1(x[ok]))
     return b
 
 
 def j_mathis_starlight(lam_um):
     """Mathis (1983) ISRF starlight component (no CMB), U = 1.
 
-    Piecewise in lambda[um]; returns J_lambda in the paper's units.  The CMB
+    Piecewise in lambda[um]; returns J_lambda [W m^-3 sr^-1], the unit of the
+    ultraviolet coefficients and of the diluted blackbodies alike.  The CMB
     term is intentionally omitted -- this is a stellar *source* spectrum, and
     the dust far-infrared emission is computed by MoCafe itself.
     """
@@ -53,9 +55,9 @@ def j_mathis_starlight(lam_um):
     J[m2] = 3069.0 * lam[m2] ** 3.4172
     J[m3] = 1.627
     J[m4] = 0.0566 * lam[m4] ** (-1.6678)
-    J[m5] = (1.0e-14 * planck_shape(lam[m5], 7500.0)
-             + 1.0e-13 * planck_shape(lam[m5], 4000.0)
-             + 4.0e-13 * planck_shape(lam[m5], 3000.0))
+    J[m5] = (1.0e-14 * planck_lambda(lam[m5], 7500.0)
+             + 1.0e-13 * planck_lambda(lam[m5], 4000.0)
+             + 4.0e-13 * planck_lambda(lam[m5], 3000.0))
     return J
 
 

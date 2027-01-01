@@ -672,7 +672,7 @@ $\sim 0.1$~s per cell; two faster paths are available:
 \textrm{Parameter} & \textrm{Default} & \textrm{Description}\\
 \midrule \endhead
 dust\_single\_teq  & .false. & One mixture equilibrium $T$ per cell; fastest ($\sim$55$\times$); true $T_{\rm eq}$; \emph{no PAH/stochastic features}\\
-dust\_fast\_table  & .false. & Interpolate emission vs.\ field intensity $U$ over a fixed reference shape; $\sim$1\% SED-shape error; keeps stochastic/PAH\\
+dust\_fast\_table  & .false. & Interpolate emission vs.\ absorbed power $U$ over a fixed reference shape; SED-shape error up to 4\% at $\tau_V=1$, 16\% at $\tau_V=5$; keeps stochastic/PAH; not for $\tau_V\gg1$\\
 dust\_nU           & 40      & $U$-grid size for the table path\\
 \bottomrule
 \end{longtable}
@@ -1092,9 +1092,9 @@ the \file{quickstart\_dustemis.ipynb} notebook.
 \caption{\emph{Left}: the UV-to-FIR SED of the \file{examples/galaxy} model
 (exponential disk $+$ Sersic bulge): the attenuated starlight and the thermal
 dust emission (PAH bands and a far-infrared peak), with $L_{\rm dust}/L_\star
-\approx 0.8$.  \emph{Right}: the mid-plane dust-emission luminosity of the
-\file{spiral\_faceon.in} model, showing the $m=2$ log-spiral arms imposed on the
-dust density.}
+\approx 0.8$.  \emph{Right}: the dust temperature and the dust-emission luminosity
+in the mid-plane of the \file{spiral\_faceon.in} model; the luminosity shows the
+$m=2$ log-spiral arms imposed on the stars and the dust.}
 \label{fig:galaxy}
 \end{figure}
 
@@ -1108,15 +1108,16 @@ dust density.}
   \centering
   \includegraphics[width=\textwidth]{../examples/dustemis/table_accuracy.pdf}
 \end{minipage}
-\caption{\emph{Left}: the emission spectrum of a single cell heated by the same
-radiation field, for the six \textsc{SEDust} grain models
+\caption{\emph{Left}: the dust emission of a uniform sphere with a central star
+($\tau_V=5$ to the edge) for the six \textsc{SEDust} grain models
 (\code{astrodust}, \code{dl07}, \code{mrn}, \code{zubko}, \code{themis},
-\code{g18d}); the total power is identical (each
-is normalized to the absorbed luminosity) while the PAH bands and the
-far-infrared slope differ by model.  \emph{Right}: the \pp{dust\_fast\_table}
-approximation against the exact stochastic solve --- the total luminosity is
-identical, the PAH/mid-infrared region agrees to $\sim1\%$, and the largest
-deviations sit on the far-infrared slope.}
+\code{g18d}), each with its own extinction and its own emission; the grains absorb
+86--93\% of the starlight, and the PAH bands and the far-infrared slope differ by
+model.  \emph{Right}: the \pp{dust\_fast\_table} approximation against the exact
+stochastic solve, \code{astrodust} at $\tau_V=5$.  The total luminosity is the same
+and the PAH and mid-infrared region agrees to $2\%$ up to 60\,$\mu$m; the table is
+up to $16\%$ too high near 130\,$\mu$m and up to $13\%$ too low beyond
+300\,$\mu$m.}
 \label{fig:dustmodels}
 \end{figure}
 
@@ -1133,10 +1134,12 @@ deviations sit on the far-infrared slope.}
 \caption{\emph{Left}: convergence of the dust self-absorption iteration
 (\pp{dust\_niter}) at $\tau_V=100$: the emitted luminosity converges
 geometrically, and only the converged run conserves energy (a single pass loses
-the reabsorbed dust emission).  \emph{Right}: the smoothed $8$--$500\,\mu$m
-all-sky map from the interior-observer Milky-Way model
-(\file{examples/milkyway}), a HEALPix Mollweide projection showing the
-Galactic-plane concentration.}
+the reabsorbed dust emission).  \emph{Right}: the $60$--$500\,\mu$m
+all-sky map of the interior-observer Milky-Way model
+(\file{examples/milkyway/mw\_cirrus.in}, \code{bw01} dust emission), a HEALPix
+Mollweide projection with the center of the disk in the middle: the dust
+emission is concentrated toward the plane and the center of the disk.  Isolated
+bright pixels are single reemission events close to the observer.}
 \label{fig:iter}
 \end{figure}
 

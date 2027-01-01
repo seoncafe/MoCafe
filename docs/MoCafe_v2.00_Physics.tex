@@ -665,13 +665,25 @@ approximations trade accuracy for speed:
   temperature.  It keeps the total power but drops the PAH and stochastic
   features (no mid-infrared bands), and is intended for optically thin,
   far-infrared-dominated problems.
-\item[\pp{dust\_fast\_table}] exploits that, to good approximation, the emission
-  spectrum depends on the field only through its intensity
-  $U=\int\Jlam\,\dd\lambda/\int J_\lambda^{\rm ref}\,\dd\lambda$ and shape.  A
-  reference emission table is built over a grid of $U$ once, and each cell is
-  interpolated in $\log U$.  This preserves the PAH/stochastic features at
-  $\sim1\%$ SED-shape error, with the largest deviations on the far-infrared
-  slope.
+\item[\pp{dust\_fast\_table}] solves the emission once for \pp{dust\_nU}
+  intensities of one reference field shape $J_\lambda^{\rm ref}$, the mean
+  stellar field of the dusty cells, and interpolates the spectrum of each cell in
+  $\log U$.  The $U$ of a cell is the power its field deposits in the grains
+  relative to the reference field,
+  \begin{equation}
+    U = \frac{\int C_{\rm abs}\,\Jlam\,\dd\lambda}
+             {\int C_{\rm abs}\,J_\lambda^{\rm ref}\,\dd\lambda},
+  \end{equation}
+  with $C_{\rm abs}$ of the whole grain model.  The PAH and stochastic features
+  are kept, but they are those of the reference shape: where the starlight is
+  reddened, the small grains are in truth excited by softer photons.  The error
+  therefore grows with the optical depth.  For a uniform sphere around a
+  $10^4$~K star in a single pass the total luminosity equals that of the exact
+  solve, and the largest deviation of the spectrum, where it exceeds $10^{-3}$
+  of its peak, is 4\% at $\tau_V=1$ and 16\% at $\tau_V=5$.  At $\tau_V=100$ with
+  \pp{dust\_niter}$>1$ most cells are heated by infrared alone, yet the table
+  still gives them PAH bands: the emergent spectrum at 3--20~$\mu$m is too
+  bright by up to a factor of 10.  Use the exact solve for such a medium.
 \end{description}
 
 \subsection{Self-absorption iteration}
@@ -686,10 +698,10 @@ the fraction of dust emission that is re-absorbed, the emitted luminosity obeys
   \;\longrightarrow\;
   \frac{L_{\rm abs}^{\star}}{1-f},
 \end{equation}
-a geometric series.  At $\tau_V=100$ this converges in about ten iterations, and
-only the converged run conserves energy: a single pass loses the re-absorbed
-dust emission (only $\sim37\%$ of the starlight escapes), whereas the converged
-run returns $99.8\%$.  Iteration is therefore \emph{required} for energy
+a geometric series.  At $\tau_V=100$ this converges in six iterations
+(\pp{dust\_tol}$=10^{-3}$), and only the converged run conserves energy: a single
+pass loses the re-absorbed dust emission (only $37\%$ of the absorbed starlight
+escapes), whereas the converged run returns $99.9\%$.  Iteration is therefore \emph{required} for energy
 conservation at high infrared optical depth.
 
 %=============================================================================

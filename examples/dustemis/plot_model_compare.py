@@ -64,10 +64,10 @@ ax.set_xlim(LAM_LO, LAM_HI)
 # emission, and a log autoscale that has to accommodate them spans hundreds of
 # decades and leaves the far-infrared peaks in a sliver.
 ymax = max(lLl[(lam >= LAM_LO) & (lam <= LAM_HI)].max() for lam, lLl in curves)
-ax.set_ylim(ymax * 2e-4, ymax * 2.0)
+ax.set_ylim(ymax * 2e-4, ymax * 12.0)        # room for the legend above the curves
 ax.set_xlabel(r"$\lambda\ [\mu\mathrm{m}]$")
 ax.set_ylabel(r"$\lambda L_\lambda\ [\mathrm{erg\,s^{-1}}]$")
-ax.legend(frameon=False, loc="upper left")
+ax.legend(frameon=False, loc="upper left", ncol=2, fontsize="small")
 ax.grid(True, which="both", ls=":", lw=0.4, alpha=0.5)
 
 out = os.path.join(HERE, "dust_model_compare.pdf")

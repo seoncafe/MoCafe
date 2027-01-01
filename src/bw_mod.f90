@@ -150,18 +150,20 @@ contains
   implicit none
   real(kind=wp), intent(in)  :: lam_um, T
   real(kind=wp), intent(out) :: bterm, dterm
-  real(kind=wp) :: lam_cm, x, ex, cabs, blam
+  real(kind=wp) :: lam_cm, x, emx, cabs, blam
 
   bterm = 0.0_wp;  dterm = 0.0_wp
   if (.not. (lam_um > 0.0_wp) .or. .not. (T > 0.0_wp)) return
   lam_cm = lam_um*1.0e-4_wp
   x      = hck_cgs/(lam_cm*T)
   if (x >= 700.0_wp) return
-  ex   = exp(x)
-  cabs = sed_cext_at(lam_um)*(1.0_wp - sed_albedo_at(lam_um))
-  blam = hc2_cgs/lam_cm**5/(ex - 1.0_wp)
+  !--- exp(-x), not exp(x): a product of two factors exp(x) overflows from
+  !--- x ~ 355, and the optimizer may form it.
+  emx   = exp(-x)
+  cabs  = sed_cext_at(lam_um)*(1.0_wp - sed_albedo_at(lam_um))
+  blam  = hc2_cgs/lam_cm**5*emx/(1.0_wp - emx)
   bterm = cabs*blam
-  dterm = bterm*(x*ex/(ex - 1.0_wp))
+  dterm = bterm*(x/(1.0_wp - emx))
   end subroutine planck_absorption
 
   !---------------------------------------------------------------
@@ -170,14 +172,14 @@ contains
   real(kind=wp) function planck_derivative(lam_um, T) result(dterm)
   implicit none
   real(kind=wp), intent(in) :: lam_um, T
-  real(kind=wp) :: lam_cm, x, ex
+  real(kind=wp) :: lam_cm, x, emx
   dterm = 0.0_wp
   if (.not. (lam_um > 0.0_wp) .or. .not. (T > 0.0_wp)) return
   lam_cm = lam_um*1.0e-4_wp
   x      = hck_cgs/(lam_cm*T)
   if (x >= 700.0_wp) return
-  ex    = exp(x)
-  dterm = hc2_cgs/lam_cm**5/(ex - 1.0_wp)*(x*ex/(ex - 1.0_wp))
+  emx   = exp(-x)      ! exp(-x), not exp(x): see planck_absorption
+  dterm = hc2_cgs/lam_cm**5*x*emx/(1.0_wp - emx)**2
   end function planck_derivative
 
   !---------------------------------------------------------------
@@ -662,6 +664,7 @@ contains
         if (xi < photon%albedo) then
            !--- scattering: new direction; the peel (HG at the current
            !--- wavelength, incident direction kept in pin) follows below.
+           par%nscatt_tot = par%nscatt_tot + 1
            pin = photon
            cost = rand_henyey_greenstein(photon%hgg)
            sint = sqrt(1.0_wp - cost*cost)

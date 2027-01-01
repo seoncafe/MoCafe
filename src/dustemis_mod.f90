@@ -5,16 +5,18 @@ module dustemis_mod
 !--- (equilibrium + stochastically heated grains + PAHs), then produce the
 !--- emergent dust thermal SED.
 !---
-!--- This first version is NON-ITERATIVE: a single stellar pass sets J_lambda,
-!--- and the dust emission is computed once.  It is exact in the limit that the
-!--- dust is optically thin to its own (re-emitted) radiation.  Dust
-!--- self-absorption (the Lucy iteration proper) is a later refinement.
+!--- With par%dust_niter = 1 a single stellar pass sets J_lambda and the dust
+!--- emission is computed once, which is exact in the limit that the dust is
+!--- optically thin to its own (re-emitted) radiation.  With par%dust_niter > 1
+!--- lucy_mod iterates: the dust photons are transported and tallied too, and
+!--- compute_dustemis is called with the total (stellar + dust) J_lambda.
 !---
 !--- Units.  MoCafe J_lambda is assembled in CGS [erg s^-1 cm^-2 sr^-1 um^-1]
-!--- from the raw pathlength tally jt_sum = Sum(wgt*dl):
-!---   J_cgs(il) = E_p * jt_sum(il,cell) / (4 pi V dlam) / dist_cm^2 ,
-!--- with E_p = par%luminosity/nphotons [erg/s].  SEDust's Planck (bbody) is SI
-!--- [W m^-2 sr^-1 m^-1], so J_SI = 1.0e3 * J_cgs.  dust_emission returns
+!--- from the pathlength tally jt_sum = Sum(Lpacket*wgt*dl), Lpacket the
+!--- luminosity [erg/s] of each photon packet:
+!---   J_cgs(il) = jt_sum(il,cell) / (4 pi V dlam) / dist_cm^2 .
+!--- SEDust's Planck (bbody) is SI [W m^-2 sr^-1 m^-1], so
+!--- J_SI = 1.0e3 * J_cgs.  dust_emission returns
 !--- lamI_total(lambda) = lambda * (emission per H) whose SHAPE gives the
 !--- spectral PDF; the absolute luminosity of each cell is set to the locally
 !--- absorbed power (radiative equilibrium), which is exact by construction and
@@ -28,7 +30,8 @@ module dustemis_mod
   use dust_lib, only : dust_emis_table_t, &
                        dust_emission, dust_emission_single_teq, &
                        dust_build_table, dust_emission_interp, &
-                       dust_nlam, dust_lambda, isolated_radiation_support_count
+                       dust_nlam, dust_lambda, radiation_absorption, &
+                       isolated_radiation_support_count
   use grain_model_mod, only : dmodel, build_grain_model
   implicit none
   private
@@ -41,11 +44,18 @@ module dustemis_mod
   !--- fast-path emission table (par%dust_fast_table): emission spectrum vs the
   !--- intensity scaling U for a fixed reference field shape J_ref.  Built once
   !--- from the stellar radiation field; per cell an O(us) log-log interpolation
-  !--- replaces the O(0.1 s) exact SEDust solve.  Approximate when the local
-  !--- spectral SHAPE departs from J_ref (e.g. hardened fields near a star).
+  !--- replaces the O(0.1 s) exact SEDust solve.  The U of a cell is the power its
+  !--- field deposits in the grains over that of J_ref,
+  !---    U = Int C_abs J dlam / Int C_abs J_ref dlam ,
+  !--- so the grains near equilibrium, whose emission follows the power they
+  !--- absorb, are close to right in a field of any shape.  The stochastically
+  !--- heated grains and PAHs also depend on the photon energies, and there the
+  !--- table is approximate where the local spectral SHAPE departs from J_ref
+  !--- (e.g. hardened fields near a star, or cells heated by infrared alone).
   type(dust_emis_table_t)    :: emtab
   logical                    :: table_built = .false.
-  real(kind=wp)              :: Jref_bol = 0.0_wp     ! bolometric integral of J_ref (SI) for U scaling
+  real(kind=wp)              :: absorbed_ref = 0.0_wp ! Int C_abs J_ref dlam (the U = 1 field)
+  real(kind=wp), allocatable :: cabs_sed(:)          ! (nl_sed) C_abs of the whole grain model [cm^2/H]
   real(kind=wp), allocatable :: cell_Lemit(:)        ! emitted (=absorbed) L summed over cell images [erg/s]
   !--- (nl_mc+1, ncell) lambda*j_lambda at the wavelength-bin EDGES, normalized
   !--- so the spectrum integrates to 1 over the grid.  Holding the edges rather
@@ -196,7 +206,7 @@ contains
      if (par%dust_fast_table .and. table_built) then
         block
           real(kind=wp) :: Ucell
-          Ucell = sum(Jsed(:))/max(Jref_bol, tinest)
+          Ucell = radiation_absorption(lam_sed, cabs_sed, Jsed)/max(absorbed_ref, tinest)
           call dust_emission_interp(emtab, max(Ucell, tinest), lamI_sed, status=est)
           if (est /= 0) emis_err = est
         end block
@@ -325,11 +335,20 @@ contains
   type(grid_type), intent(in) :: grid
   real(kind=wp), allocatable :: Jsi(:), Jsed(:), Jref_sed(:), Jsum(:), Ugrid(:)
   real(kind=wp) :: jnorm, dist2, Ucell, Umin, Umax, dlnU
-  integer :: nl_mc, ic, ipc, il, ierr, ncnt, iu, st
+  integer :: nl_mc, ic, ipc, il, ierr, ncnt, iu, st, ip, ia
 
   nl_mc = sed_nlam
   dist2 = par%distance2cm**2
   allocate(Jsi(nl_mc), Jsed(nl_sed), Jref_sed(nl_sed), Jsum(nl_sed))
+
+  !--- C_abs of the whole grain model: the sum over its populations and sizes.
+  allocate(cabs_sed(nl_sed))
+  cabs_sed(:) = 0.0_wp
+  do ip = 1, size(dmodel%pops)
+     do ia = 1, size(dmodel%pops(ip)%dn)
+        cabs_sed(:) = cabs_sed(:) + dmodel%pops(ip)%dn(ia)*dmodel%pops(ip)%Cabs(:,ia)
+     enddo
+  enddo
 
   !--- pass 1: accumulate the mean physical field shape on the SEDust grid.
   Jsum(:) = 0.0_wp;  ncnt = 0
@@ -350,10 +369,10 @@ contains
   if (ncnt == 0) then
      deallocate(Jsi, Jsed, Jref_sed, Jsum);  return
   endif
-  Jref_sed(:) = Jsum(:)/dble(ncnt)
-  Jref_bol    = sum(Jref_sed)
+  Jref_sed(:)  = Jsum(:)/dble(ncnt)
+  absorbed_ref = radiation_absorption(lam_sed, cabs_sed, Jref_sed)
 
-  !--- pass 2: intensity scaling of each cell U = bolometric(J_cell)/bolometric(J_ref).
+  !--- pass 2: intensity scaling U of each cell, the ratio of the absorbed powers.
   Umin = hugest;  Umax = tinest
   do ic = mpar%p_rank+1, ncell_tot, mpar%nproc
      ipc = positive_cell(ic)
@@ -364,7 +383,7 @@ contains
         Jsi(il) = jt_sum(il,ic)*jnorm/sed_dwave(il)
      enddo
      call mean_intensity_on_sed_grid(Jsi, Jsed)
-     Ucell = sum(Jsed)/max(Jref_bol, tinest)
+     Ucell = radiation_absorption(lam_sed, cabs_sed, Jsed)/max(absorbed_ref, tinest)
      if (Ucell > 0.0_wp) then
         Umin = min(Umin, Ucell);  Umax = max(Umax, Ucell)
      endif

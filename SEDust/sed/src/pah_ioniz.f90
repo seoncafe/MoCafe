@@ -36,10 +36,10 @@ module pah_ioniz_mod
    ! COMMON/JPECOM/ state is carried in module-level SAVEd variables.
    ! DQG32's EXTERNAL integrand is passed through an abstract interface.
    !
-   ! Self-contained: depends only on `constants` (for wp).  All numerical
+   ! Self-contained: depends only on `constants`.  All numerical
    ! helpers (Mie, linear interpolation, Planck) are private to this module.
    ! ----------------------------------------------------------------------
-   use constants, only: wp
+   use constants, only: wp, hc_evum, hc_k
    use sed_paths, only: sed_data_path
    implicit none
    private
@@ -558,7 +558,7 @@ contains
       real(wp) :: enim, wave_um
 
       z       = real(iz, wp)
-      wave_um = 1.23984_wp/ephoton
+      wave_um = hc_evum/ephoton
 
       if (icomp <= 2 .or. (icomp >= 11 .and. icomp <= 16)) then
          wbulk = 4.4_wp
@@ -659,7 +659,7 @@ contains
 
       call peyield(eev, icomp, ar, tg, jz, emin, epet, peyld, peke)
 
-      sigma = 3.14159_wp*ar**2*qabs*peyld
+      sigma = PI*ar**2*qabs*peyld
 
       ! photodetachment of excess negative charge
       if (jz < 0) then
@@ -690,7 +690,7 @@ contains
       en   = 0.0_wp
 
       if (mode == 4) then
-         eev = 1.23984e-4_wp*wavnum
+         eev = hc_evum*1.0e-4_wp*wavnum
          fac = 0.8115_wp*chi*dust
          if (eev > 13.60_wp) then
             en = 0.0_wp
@@ -701,9 +701,9 @@ contains
          else if (eev > 5.04_wp  .and. eev <= 9.26_wp) then
             en = fac*4.7353e-2_wp*2.055e-14_wp*eev**(-3.3322_wp)
          else if (eev <= 5.04_wp) then
-            en = fac*(1.00e-14_wp/(exp(1.43877_wp*wavnum/7500.0_wp) - 1.0_wp) + &
-                      1.65e-13_wp/(exp(1.43877_wp*wavnum/4000.0_wp) - 1.0_wp) + &
-                      4.00e-13_wp/(exp(1.43877_wp*wavnum/3000.0_wp) - 1.0_wp))
+            en = fac*(1.00e-14_wp/(exp(hc_k*wavnum/7500.0_wp) - 1.0_wp) + &
+                      1.65e-13_wp/(exp(hc_k*wavnum/4000.0_wp) - 1.0_wp) + &
+                      4.00e-13_wp/(exp(hc_k*wavnum/3000.0_wp) - 1.0_wp))
          end if
       end if
 
@@ -793,7 +793,7 @@ contains
          cpa_eV(i)   = ener
          cpa_eps1(i) = e1
          cpa_eps2(i) = e2
-         cpa_wavl(i) = 1.23984_wp / ener   ! [um]
+         cpa_wavl(i) = hc_evum / ener   ! [um]
       end do
       close(u)
 
@@ -807,7 +807,7 @@ contains
          cpe_eV(i)   = ener
          cpe_eps1(i) = e1
          cpe_eps2(i) = e2
-         cpe_wavl(i) = 1.23984_wp / ener
+         cpe_wavl(i) = hc_evum / ener
       end do
       close(u)
 
@@ -1009,7 +1009,7 @@ contains
             xc = 1.0e-4_wp*(38040.0_wp*n_ring**(-0.5_wp) + 10520.0_wp)
          end if
          x2xc  = x/xc
-         cx2xc = atan(1000.0_wp*((x2xc - 1.0_wp)**3)/x2xc)/3.1416_wp + 0.5_wp
+         cx2xc = atan(1000.0_wp*((x2xc - 1.0_wp)**3)/x2xc)/PI + 0.5_wp
          cs33  = c1 + c2*3.3_wp + c3*width2**2/ &
                  ((3.3_wp - xpeak2**2/3.3_wp)**2 + width2**2)
          cs_visual = 4.563e-17_wp*10.0_wp**(-3.431_wp/3.3_wp)/1.0e-18_wp

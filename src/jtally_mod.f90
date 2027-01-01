@@ -1,21 +1,23 @@
 module jtally_mod
 !--- Mean-intensity tally J_lambda(cell) for MoCafe v2.00 (Stage 2).
 !--- Lucy (1999) pathlength estimator: every actual photon path segment
-!--- contributes wgt*dl to its (wavelength-bin, cell) slot; the mean
-!--- intensity follows as J_lambda = E_packet * Sum(wgt*dl) / (4 pi V dlam).
+!--- contributes Lpacket*wgt*dl to its (wavelength-bin, cell) slot, Lpacket
+!--- the luminosity of the packet; the mean intensity follows as
+!--- J_lambda = Sum(Lpacket*wgt*dl) / (4 pi V dlam).
 !---
 !--- The forced first scattering biases the free-path distribution of the
 !--- nscatt = 0 flight, so that flight is tallied ANALYTICALLY instead:
-!--- raytrace_to_edge_car already walks the full ray to the grid edge, and
-!--- (with jt_first = .true.) accumulates the exact expectation
-!---    wgt * Int exp(-tau_lambda(l)) dl
-!---      = wgt * (exp(-s*tau_in) - exp(-s*tau_out)) / (rhokap*s)
+!--- the raytrace_to_edge routine of the grid (Cartesian, AMR, clumps) already
+!--- walks the full ray to the grid edge, and (with jt_first = .true.)
+!--- accumulates the exact expectation
+!---    Lpacket * wgt * Int exp(-tau_lambda(l)) dl
+!---      = Lpacket * wgt * (exp(-s*tau_in) - exp(-s*tau_out)) / (rhokap*s)
 !--- per cell (zero-variance direct component).  Flights with nscatt >= 1
 !--- sample the standard exponential free path and are tallied along the
-!--- actual walked segments in raytrace_to_tau_car (unbiased).
+!--- actual walked segments in the raytrace_to_tau routine (unbiased).
 !---
-!--- The tally array is private to each MPI rank and MPI_REDUCEd once at the
-!--- end of the run.  Stage 2 scope: Cartesian grid, SED mode only.
+!--- The tally array is private to each MPI rank; jtally_reduce sums it over
+!--- the ranks after each pass (MPI_ALLREDUCE).  SED mode only (par%use_sed).
   use define
   use reflection_mod, only: stored_cell,positive_cell,cell_images,input_shape,reflected_axis,stored_ijk
   use mathlib,        only: one_minus_exp

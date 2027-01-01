@@ -18,7 +18,12 @@ import matplotlib.pyplot as plt
 
 import mocafe_io as mio
 
+# the maps are stored as (nz, ny, nx): array axis of the slice normal, and the
+# horizontal and vertical axes of the slice
 AX = {"x": 2, "y": 1, "z": 0}
+AXIS_LABELS = {"x": ("y [cell]", "z [cell]"),
+               "y": ("x [cell]", "z [cell]"),
+               "z": ("x [cell]", "y [cell]")}
 
 
 def resolve(run):
@@ -62,7 +67,7 @@ def main():
             (axes[0], slice2d(T, args.axis, idx), r"$T_{\rm dust}\ [{\rm K}]$", "inferno", False),
             (axes[1], slice2d(P, args.axis, idx), plabel + r"$\ [{\rm erg\,s^{-1}}]$", "viridis", True),
         ):
-            d = dat.T
+            d = dat                              # rows and columns as named in AXIS_LABELS
             if logscale:
                 pos = d[d > 0]
                 norm = matplotlib.colors.LogNorm(vmin=pos.min(), vmax=pos.max()) if pos.size else matplotlib.colors.Normalize(0, 1)
@@ -70,7 +75,8 @@ def main():
             else:
                 im = ax.imshow(d, origin="lower", cmap=cmap)
             ax.set_title(name)
-            ax.set_xlabel("cell"); ax.set_ylabel("cell")
+            ax.set_xlabel(AXIS_LABELS[args.axis][0])
+            ax.set_ylabel(AXIS_LABELS[args.axis][1])
             fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
         fig.suptitle(f"{os.path.basename(path)}  ({args.axis}-slice {idx})")
     else:  # AMR: leaf scatter

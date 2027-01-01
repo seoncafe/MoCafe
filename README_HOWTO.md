@@ -413,7 +413,7 @@ Writes `<base>_dustsed` (emergent + intrinsic SED, a pixel-resolved
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `dust_single_teq` | `.false.` | One mixture equilibrium T per cell — fastest (~55× vs full stochastic); true `Teq`; **no PAH/stochastic features** |
-| `dust_fast_table` | `.false.` | Interpolate emission in the field intensity U over a fixed reference shape; ~1 % SED-shape error; keeps stochastic/PAH |
+| `dust_fast_table` | `.false.` | Interpolate emission in the absorbed power U (relative to the reference field) over a fixed reference shape; SED-shape error up to 4 % at τ_V = 1, 16 % at τ_V = 5; keeps stochastic/PAH; use the exact solve for τ_V ≫ 1 |
 | `dust_nU` | 40 | U-grid size for the table path |
 
 ### 4. Dust emission — Mode 2 (Bjorkman & Wood 2001)
@@ -502,7 +502,9 @@ array index *j*−1).  Works on **the Cartesian grid, the AMR octree and the
 clumpy medium** (the event→observer optical depth uses the matching segment
 walk); the observer may sit anywhere inside the domain (in the clumpy medium
 also inside a clump or between clumps) or outside it.  See
-`examples/milkyway/mw_allsky.in` and `examples/milkyway/plot_healpix.py`.
+`examples/milkyway/mw_allsky.in` (starlight, with the Lucy dust emission in
+`_dustsed`), `examples/milkyway/mw_cirrus.in` (starlight and dust emission in the
+map, `bw01`), and `examples/milkyway/plot_healpix.py`.
 
 ### 7. Modified Random Walk (high optical depth)
 

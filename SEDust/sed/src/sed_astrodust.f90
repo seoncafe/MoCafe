@@ -27,7 +27,7 @@ module sed_astrodust_mod
 
    use, intrinsic :: iso_fortran_env, only: int64
    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-   use constants,             only: wp
+   use constants,             only: wp, h_si, c_si, hc, hc_ergum, ev2erg
    use sed_mathlib,               only: interp, first_location, last_location, locate
    use radfield,              only: bbody, calc_bbody, planck_grid_t, prepare_planck_grid, &
                                     hardest_photon_energy, cmb_temperature
@@ -138,7 +138,7 @@ module sed_astrodust_mod
    ! Cabs_cneu / Cabs_cion.  kappB_pah_first is the f_ion-blended grain's and
    ! belongs with Cabs_pah only.
    public :: kappB_cneu, kappB_cion
-   ! Exposed for mc/ single-grain P(T) cross-check (calc_P needs H, kappCMB):
+   ! Exposed for mc/ single-grain P(T) cross-check (calc_P needs H):
    public :: H_first, H_pah_first, kappCMB, kappCMB_pah
    ! Toggle for the induced-emission (1 + J_lam/B_envelope) factor.
    ! Draine's emission kernel applies it, producing GROSS emission
@@ -270,10 +270,8 @@ module sed_astrodust_mod
    ! The Lyman limit, 13.6 eV: where an interstellar radiation field stops, and
    ! the short-wavelength end of the non-ionizing products.
    real(wp), parameter :: LAM_LYMAN_UM = 0.0912_wp
-   ! SI constants for the induced-emission factor (h*c^2 in J*m^2/s).
-   real(wp), parameter :: H_SI    = 6.62606957e-34_wp
-   real(wp), parameter :: C_SI    = 2.99792458e8_wp
-   real(wp), parameter :: TWO_HCC = 2.0_wp * H_SI * C_SI**2
+   ! 2 h c^2 [J m^2 s^-1] of the induced-emission factor.
+   real(wp), parameter :: TWO_HCC = 2.0_wp * h_si * c_si**2
 
    ! ---- optics of the EUV band below the Q table ------------------------
    ! sed_init fills the wavelengths it prepends below the Q table's 0.0912 um
@@ -363,7 +361,6 @@ module sed_astrodust_mod
    real(wp), save :: emission_bin_power_skipped = 0.0_wp
    real(wp), save :: emission_bin_power_weighted_total = 0.0_wp
    real(wp), save :: emission_bin_power_weighted_skipped = 0.0_wp
-   real(wp), parameter :: HC_ERG_UM = 6.62606957e-27_wp * 2.99792458e10_wp * 1.0e4_wp
    ! Production default solver. 'heuristic' = the GD look-ahead-narrowing variant
    ! (faster); 'draine' = Draine's original GD (Guhathakurta & Draine 1989 +
    ! grain-by-grain narrowing); 'qm' = energy-space transition matrix. Selectable via the
@@ -465,11 +462,9 @@ module sed_astrodust_mod
    !   'qm'        -> quantum-mechanical solver (not yet implemented).
 
    ! --- Draine iterative constants ---
-   real(wp), parameter :: EV_TO_ERG      = 1.60218e-12_wp
-   real(wp), parameter :: EEQSS_ERG      = 150.0_wp * EV_TO_ERG    ! steady-state threshold
-   real(wp), parameter :: UMAXMIN_ERG    = 13.65_wp * EV_TO_ERG    ! single-UV-photon floor
-   real(wp), parameter :: U_UV1_ERG      = 13.6_wp  * EV_TO_ERG    ! 1 hydrogen-ionizing photon
-   real(wp), parameter :: HC_CGS_PER_CM  = 1.98645e-16_wp          ! erg per cm^-1 photon
+   real(wp), parameter :: EEQSS_ERG      = 150.0_wp * ev2erg       ! steady-state threshold
+   real(wp), parameter :: UMAXMIN_ERG    = 13.65_wp * ev2erg       ! single-UV-photon floor
+   real(wp), parameter :: U_UV1_ERG      = 13.6_wp  * ev2erg       ! 1 hydrogen-ionizing photon
    real(wp), parameter :: PMIN_LO        = 1.0e-13_wp              ! Draine v7 tail thresholds
    real(wp), parameter :: PMIN_UP        = 1.0e-13_wp
    integer,  parameter :: MAX_ITER_NARROW = 10
@@ -797,7 +792,7 @@ contains
       call build_kappB()
       log_kappB_first = log(max(kappB_first, tiny(0.0_wp)))
 
-      ! ---- kappCMB(NA) = CMB Planck integral (used in calc_P) ----
+      ! ---- kappCMB(NA) = CMB Planck integral above 1 mm (not used in the cooling) ----
       call build_kappCMB()
 
       ! ---- H_first(NT, NA, 2) for the two astrodust enthalpy stages ----
@@ -916,7 +911,7 @@ contains
       allocate(Jout(NLAM))
 
       call sed_grain_loop(NA, dn_ad, aeff, Cabs, kappB_first, H_first(:,:,is), &
-                          log_H_first(:,:,is), log_kappB_first, kappCMB, &
+                          log_H_first(:,:,is), log_kappB_first, &
                           J_lam, 'sil', Jout)
 
       if (use_induced_emission) call apply_induced_factor(J_lam, Jout)
@@ -965,12 +960,12 @@ contains
          if (icharge == 0) then
             call sed_grain_loop(NA, dn_cneu, aeff, Cabs_cneu, kappB_cneu, &
                                 H_pah_first, log_H_pah_first, &
-                                log_kappB_cneu, kappCMB_cneu, &
+                                log_kappB_cneu, &
                                 J_lam, 'pah', Jout_q)
          else
             call sed_grain_loop(NA, dn_cion, aeff, Cabs_cion, kappB_cion, &
                                 H_pah_first, log_H_pah_first, &
-                                log_kappB_cion, kappCMB_cion, &
+                                log_kappB_cion, &
                                 J_lam, 'pah', Jout_q)
          end if
          Jout = Jout + Jout_q
@@ -1324,8 +1319,8 @@ contains
          end do
       end do
       log_H_pah_first = log(max(H_pah_first, tiny(0.0_wp)))
-      ! kappB_pah_first / kappCMB_pah are built per charge state in
-      ! sed_solve_dl07 (Cabs_pah is reused there as scratch).
+      ! kappB_pah_first is built for each charge state in sed_solve_dl07
+      ! (Cabs_pah is reused there as scratch).
 
       deallocate(fion, lna)
       initialized = .true.
@@ -1371,12 +1366,12 @@ contains
 
       ! Silicate population
       call sed_grain_loop(NA, dn_ad, aeff, Cabs, kappB_first, H_first(:,:,1), &
-                          log_H_first(:,:,1), log_kappB_first, kappCMB, &
+                          log_H_first(:,:,1), log_kappB_first, &
                           J_lam, 'sil', Jout_s)
 
       ! Carbonaceous: solve neutral and cation as SEPARATE stochastic
       ! populations (different absorption -> different T distribution) and
-      ! sum. Cabs_pah/kappB_pah_first/kappCMB_pah are reused as scratch.
+      ! sum. Cabs_pah/kappB_pah_first are reused as scratch.
       Jout_c = 0.0_wp
       do icharge = 0, 1
          if (icharge == 0) then
@@ -1386,10 +1381,9 @@ contains
          end if
          call build_kappB_pah()                 ! reads Cabs_pah -> kappB_pah_first
          log_kappB_pah_first = log(max(kappB_pah_first, tiny(0.0_wp)))
-         call build_kappCMB_pah()               ! reads Cabs_pah -> kappCMB_pah
          call sed_grain_loop(NA, dn_pah, aeff, Cabs_pah, kappB_pah_first, &
                              H_pah_first, log_H_pah_first, &
-                             log_kappB_pah_first, kappCMB_pah, &
+                             log_kappB_pah_first, &
                              J_lam, 'pah', Jout_q)
          Jout_c = Jout_c + Jout_q
       end do
@@ -1414,7 +1408,7 @@ contains
    ! stoch_method.
    ! =====================================================================
    subroutine sed_grain_loop(npop, dn_pop, aeff_pop, Cabs_pop, kappB_pop, H_pop, &
-                              log_H_pop, log_kappB_pop, kappCMB_pop, &
+                              log_H_pop, log_kappB_pop, &
                               J_lam, grain_type, Jout)
       integer,          intent(in)  :: npop
       real(wp),         intent(in)  :: dn_pop(:)          ! (npop)
@@ -1424,7 +1418,6 @@ contains
       real(wp),         intent(in)  :: H_pop(:,:)         ! (NT, npop)
       real(wp),         intent(in)  :: log_H_pop(:,:)     ! (NT, npop)
       real(wp),         intent(in)  :: log_kappB_pop(:,:) ! (NT, npop)
-      real(wp),         intent(in)  :: kappCMB_pop(:)     ! (npop)
       real(wp),         intent(in)  :: J_lam(:)           ! (NLAM)
       character(len=*), intent(in)  :: grain_type         ! 'sil' or 'pah'
       real(wp),         intent(out) :: Jout(:)            ! (NLAM)
@@ -1460,7 +1453,7 @@ contains
          n_stoch = 0; n_equil_eeq = 0; n_equil_fail = 0
          !$omp parallel default(none) &
          !$omp&   shared(npop, dn_pop, Cabs_pop, kappB_pop, H_pop, &
-         !$omp&          log_H_pop, log_kappB_pop, kappCMB_pop, J_lam, &
+         !$omp&          log_H_pop, log_kappB_pop, J_lam, &
          !$omp&          T_first, lam, Jout, NLAM, NT, emission_planck_grid) &
          !$omp&   private(ir, ii, Teq, EEQ, Equil, converged, &
          !$omp&           spec, P, lnP, T, H, kappB, Jout_local) &
@@ -1484,7 +1477,7 @@ contains
             if (.not. Equil) then
                call narrow_iterative(H_pop(:, ir), log_H_pop(:, ir), &
                                      kappB_pop(:, ir), log_kappB_pop(:, ir), &
-                                     kappCMB_pop(ir), Cabs_pop(:, ir), J_lam, &
+                                     Cabs_pop(:, ir), J_lam, &
                                      Teq, EEQ, T, P, converged)
                if (.not. converged) then
                   Equil = .true.; n_equil_fail = n_equil_fail + 1
@@ -1585,7 +1578,7 @@ contains
                   call narrow_T_window(ir, log_H_pop, log_kappB_pop, &
                                        Tmin_n, Tmax_n, T, H, kappB)
                   call calc_P(lam, Cabs_pop(:, ir), J_lam, T, kappB, H, &
-                              P, lnP, kappCMB_pop(ir))
+                              P, lnP)
                   ! P(top) guard: if the top bin is still populated above
                   ! the tail threshold, the window clipped the hot tail --
                   ! raise the top and re-solve (rare).
@@ -1637,7 +1630,7 @@ contains
                      if (gd_photon_cutoff) then
                         ! dbdis photon cutoff: a grain in bin ii cannot
                         ! emit a photon more energetic than its enthalpy.
-                        where (lam < HC_ERG_UM / H(ii)) spec = 0.0_wp
+                        where (lam < hc_ergum / H(ii)) spec = 0.0_wp
                      end if
                      Jout = Jout + dn_pop(ir) * P(ii) * Cabs_pop(:, ir) * spec
                   end if
@@ -1658,7 +1651,7 @@ contains
          n_stoch = 0; n_equil_eeq = 0; n_equil_fail = 0
          !$omp parallel default(none) &
          !$omp&   shared(npop, dn_pop, aeff_pop, Cabs_pop, kappB_pop, H_pop, &
-         !$omp&          log_H_pop, log_kappB_pop, kappCMB_pop, J_lam, &
+         !$omp&          log_H_pop, log_kappB_pop, J_lam, &
          !$omp&          T_first, lam, grain_type, Jout, NLAM, NT, emission_planck_grid) &
          !$omp&   private(ir, ii, Teq, EEQ, Equil, converged, a_cm_qm, qm_ok, &
          !$omp&           spec, P, lnP, T, H, kappB, Jout_local, emission_qm) &
@@ -1697,7 +1690,7 @@ contains
                      ! QM failed: fall back to GD for this grain only.
                      call narrow_iterative(H_pop(:, ir), log_H_pop(:, ir), &
                                            kappB_pop(:, ir), log_kappB_pop(:, ir), &
-                                           kappCMB_pop(ir), Cabs_pop(:, ir), J_lam, &
+                                           Cabs_pop(:, ir), J_lam, &
                                            Teq, EEQ, T, P, converged)
                      if (converged) then
                         do ii = 1, NT
@@ -1893,7 +1886,7 @@ contains
 
       integer  :: total_grains, iw, itype, ir, ii, out_idx
       integer  :: n_stoch, n_equil
-      real(wp) :: Teq, EEQ, a_cm_qm, dn_ir, kCMBg
+      real(wp) :: Teq, EEQ, a_cm_qm, dn_ir
       logical  :: Equil, qm_ok, converged
       character(len=3) :: gtype
 
@@ -1919,12 +1912,12 @@ contains
       !$omp&   shared(total_grains, NA, NLAM, NT, J_lam, Jout_all, &
       !$omp&          lam, aeff, T_first, &
       !$omp&          dn_ad, Cabs, kappB_first, H_first, &
-      !$omp&          log_H_first, log_kappB_first, kappCMB, &
+      !$omp&          log_H_first, log_kappB_first, &
       !$omp&          dn_cneu, dn_cion, Cabs_cneu, Cabs_cion, H_pah_first, &
       !$omp&          kappB_cneu, kappB_cion, log_H_pah_first, &
-      !$omp&          log_kappB_cneu, log_kappB_cion, kappCMB_cneu, kappCMB_cion) &
+      !$omp&          log_kappB_cneu, log_kappB_cion) &
       !$omp&   private(iw, itype, ir, ii, Teq, EEQ, Equil, converged, &
-      !$omp&           a_cm_qm, dn_ir, gtype, qm_ok, out_idx, kCMBg, &
+      !$omp&           a_cm_qm, dn_ir, gtype, qm_ok, out_idx, &
       !$omp&           spec, P, lnP, T, H_w, kappB_w, Jout_local, &
       !$omp&           emission_qm, Cabs_g, kappB_g, Hg, logHg, logkBg) &
       !$omp&   reduction(+:n_stoch, n_equil)
@@ -1948,17 +1941,17 @@ contains
                dn_ir = dn_ad(ir);   gtype = 'sil';  out_idx = itype
                Cabs_g = Cabs(:,ir);          kappB_g = kappB_first(:,ir)
                Hg     = H_first(:,ir,itype); logHg   = log_H_first(:,ir,itype)
-               logkBg = log_kappB_first(:,ir); kCMBg = kappCMB(ir)
+               logkBg = log_kappB_first(:,ir)
             case (3)
                dn_ir = dn_cneu(ir);  gtype = 'pah';  out_idx = 3
                Cabs_g = Cabs_cneu(:,ir);  kappB_g = kappB_cneu(:,ir)
                Hg     = H_pah_first(:,ir);  logHg = log_H_pah_first(:,ir)
-               logkBg = log_kappB_cneu(:,ir);  kCMBg = kappCMB_cneu(ir)
+               logkBg = log_kappB_cneu(:,ir)
             case default   ! 4 = cation
                dn_ir = dn_cion(ir);  gtype = 'pah';  out_idx = 3
                Cabs_g = Cabs_cion(:,ir);  kappB_g = kappB_cion(:,ir)
                Hg     = H_pah_first(:,ir);  logHg = log_H_pah_first(:,ir)
-               logkBg = log_kappB_cion(:,ir);  kCMBg = kappCMB_cion(ir)
+               logkBg = log_kappB_cion(:,ir)
             end select
             if (dn_ir <= 0.0_wp) cycle
 
@@ -1987,7 +1980,7 @@ contains
                else
                   ! QM failed: fall back to GD
                   call narrow_iterative(Hg, logHg, kappB_g, logkBg, &
-                                        kCMBg, Cabs_g, J_lam, &
+                                        Cabs_g, J_lam, &
                                         Teq, EEQ, T, P, converged)
                   if (converged) then
                      do ii = 1, NT
@@ -2106,7 +2099,7 @@ contains
 
 
    subroutine narrow_iterative(H_wide, log_H_wide, kappB_wide, log_kappB_wide, &
-                               kappCMB_r, Cabs_r, J_lam, &
+                               Cabs_r, J_lam, &
                                Teq, EEQ, T_out, P_out, converged)
       ! Iterative T-window selection following Draine's method:
       !   - Initial guess from EEQ (UMAX = max(13.6eV + 2·EEQ, 13.65eV);
@@ -2121,7 +2114,7 @@ contains
       ! collapses) converged = .false. -> caller uses equilibrium.
       real(wp), intent(in)  :: H_wide(:), log_H_wide(:)
       real(wp), intent(in)  :: kappB_wide(:), log_kappB_wide(:)
-      real(wp), intent(in)  :: kappCMB_r, Cabs_r(:), J_lam(:)
+      real(wp), intent(in)  :: Cabs_r(:), J_lam(:)
       real(wp), intent(in)  :: Teq, EEQ
       real(wp), intent(out) :: T_out(:), P_out(:)
       logical,  intent(out) :: converged
@@ -2173,7 +2166,7 @@ contains
                                                 T_out, H, kappB)
          U = H
 
-         call calc_P(lam, Cabs_r, J_lam, T_out, kappB, H, P_out, lnP, kappCMB_r)
+         call calc_P(lam, Cabs_r, J_lam, T_out, kappB, H, P_out, lnP)
          Pmax = maxval(P_out)
          if (Pmax <= 0.0_wp) exit                            ! degenerate
 
@@ -2220,14 +2213,14 @@ contains
                UMIN = 0.2_wp * UMIN + 0.8_wp * U(JCUT)
                refine = .true.
             end if
-         elseif (UMIN > HC_CGS_PER_CM .and. P_out(1)/Pmax > PMIN_LO) then
+         elseif (UMIN > hc .and. P_out(1)/Pmax > PMIN_LO) then
             ! tail at bottom still elevated and UMIN > 1 cm^-1 -> reduce
             UMINHI = UMIN
             if (0.8_wp * UMIN > UMINLO) then
-               UMIN = max(HC_CGS_PER_CM, 0.8_wp * UMIN)
+               UMIN = max(hc, 0.8_wp * UMIN)
                refine = .true.
-            elseif ((UMIN - UMINLO) > 0.01_wp*UMIN .and. UMIN/HC_CGS_PER_CM > 20.0_wp) then
-               UMIN = max(0.5_wp*(UMINLO + UMIN), HC_CGS_PER_CM)
+            elseif ((UMIN - UMINLO) > 0.01_wp*UMIN .and. UMIN/hc > 20.0_wp) then
+               UMIN = max(0.5_wp*(UMINLO + UMIN), hc)
                refine = .true.
             end if
          end if
@@ -2311,12 +2304,10 @@ contains
 
    subroutine build_kappCMB_pah()
       ! Same as build_kappCMB() but using Cabs_pah.
-      ! calc_P subtracts this from the grain's own emission, so kappB - kappCMB
-      ! is the NET cooling rate and a grain cannot cool below its surroundings.
-      ! T_CMB must therefore be the temperature of the CMB the FIELD carries;
-      ! radfield's cmb_temperature() is the single place that value is written
-      ! down.  It was hard-coded 2.9 K here while J_Mathis had moved to
-      ! 2.725 K, which held grains up against photons the field never supplied.
+      ! The solver does not use this partial integral (wavelengths above 1 mm):
+      ! J_lam already carries whatever CMB photons the host put in it, and the
+      ! cooling is the grain's full emission.  Passing it to calc_P with such a
+      ! field would count the CMB heating twice.
       real(wp)            :: T_CMB
       real(wp), parameter :: lam_min  = 1000.0_wp
       integer,  parameter :: NW_INT   = 101
@@ -2719,13 +2710,10 @@ contains
 
    subroutine build_kappCMB()
       ! kappCMB(ja) = integral_(lam>1mm) Cabs(lam, ja) * B_lam(T_CMB, lam) dlam
-      ! See setup_kappCMB.
-      ! calc_P subtracts this from the grain's own emission, so kappB - kappCMB
-      ! is the NET cooling rate and a grain cannot cool below its surroundings.
-      ! T_CMB must therefore be the temperature of the CMB the FIELD carries;
-      ! radfield's cmb_temperature() is the single place that value is written
-      ! down.  It was hard-coded 2.9 K here while J_Mathis had moved to
-      ! 2.725 K, which held grains up against photons the field never supplied.
+      ! The solver does not use this partial integral (wavelengths above 1 mm):
+      ! J_lam already carries whatever CMB photons the host put in it, and the
+      ! cooling is the grain's full emission.  Passing it to calc_P with such a
+      ! field would count the CMB heating twice.
       real(wp)            :: T_CMB
       real(wp), parameter :: lam_min  = 1000.0_wp     ! [um]
       integer,  parameter :: NW_INT   = 101
@@ -5045,7 +5033,7 @@ contains
          call sed_grain_loop(size(m%pops(ip)%dn), m%pops(ip)%dn, m%pops(ip)%aeff, &
                              m%pops(ip)%Cabs, &
                              m%pops(ip)%kappB, m%pops(ip)%H, m%pops(ip)%log_H, &
-                             m%pops(ip)%log_kappB, m%pops(ip)%kappCMB, &
+                             m%pops(ip)%log_kappB, &
                              J_lam, trim(m%pops(ip)%grain_type), Jout_pop)
          ic = m%pops(ip)%out_channel
          Jchan(:, ic) = Jchan(:, ic) + Jout_pop

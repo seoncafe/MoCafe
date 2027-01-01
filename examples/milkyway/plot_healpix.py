@@ -11,7 +11,6 @@ lams = [float(x) for x in sys.argv[2:]] or [0.55, 100.0]
 f = h5py.File(fn, 'r')
 sky = f['AllSky/data'][:]                 # (nlambda, npix)
 w   = f['Wavelength/data'][:]
-npix = int(f['AllSky'].attrs['NPIX'])
 nl = len(w)
 ax = [i for i, s in enumerate(sky.shape) if s == nl][0]
 # MoCafe uses 1-based RING; healpy uses 0-based RING with the same ordering,

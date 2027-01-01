@@ -434,6 +434,16 @@ contains
      end select
      if (par%luminosity <= 1.0_wp .and. mpar%p_rank == 0) write(*,'(a)') &
         'WARNING: par%luminosity <= 1; set it to the physical stellar luminosity [erg/s] for absolute dust temperatures.'
+     !--- The emission table has one field shape, that of the starlight.  The
+     !--- cells that the iteration heats by infrared alone still get PAH bands
+     !--- from it.
+     if (trim(par%dust_emission_method) == 'lucy' .and. par%dust_fast_table .and. &
+         par%dust_niter > 1 .and. mpar%p_rank == 0) then
+        write(*,'(a)') 'WARNING: par%dust_fast_table = .true. with par%dust_niter > 1: the table keeps the'
+        write(*,'(a)') '         spectral shape of the starlight, so an optically thick medium comes out too'
+        write(*,'(a)') '         bright in the mid-infrared (3-20 um, up to ~10 times at tau_V = 100).'
+        write(*,'(a)') '         Set par%dust_fast_table = .false. for such a medium.'
+     endif
   endif
   !--- The modified random walk acts in the Lucy energy passes (monochromatic
   !--- scattering walk) and in the B&W transport (thermal walk) only.
