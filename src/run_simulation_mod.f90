@@ -22,20 +22,25 @@ contains
   integer :: master, worker, irank, ans, tag
   integer :: status(MPI_STATUS_SIZE)
   integer(kind=int64) :: numsent, numreceived, numdone
+  !--- workers that receive a first batch: one per batch of num_send_at_once
+  !--- photons, at most nproc-1
+  integer(kind=int64) :: nfirst
 
   !--- Photon loop
   master   = 0
   if (mpar%p_rank == master) then
      numsent = 0_int64
+     nfirst  = min((par%nphotons + par%num_send_at_once - 1)/par%num_send_at_once, &
+                   int(mpar%nproc-1,int64))
      ! note 1,2,...,nproc-1
-     do irank = 1, min(par%nphotons,int(mpar%nproc-1,int64))
+     do irank = 1, int(nfirst)
         tag     = 1
         numsent = numsent + par%num_send_at_once
         call MPI_SEND(numsent,1,MPI_INTEGER8,irank,tag,MPI_COMM_WORLD,ierr)
      enddo
      !--- Send immediate termination to workers that received no initial batch
-     !    (prevents deadlock when nphotons < nproc-1).
-     do irank = int(min(par%nphotons,int(mpar%nproc-1,int64))) + 1, mpar%nproc - 1
+     !    (prevents deadlock when the photons fill fewer than nproc-1 batches).
+     do irank = int(nfirst) + 1, mpar%nproc - 1
         tag = 0
         call MPI_SEND(MPI_BOTTOM,0,MPI_INTEGER8,irank,tag,MPI_COMM_WORLD,ierr)
      enddo
