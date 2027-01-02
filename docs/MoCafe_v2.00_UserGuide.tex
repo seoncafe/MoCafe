@@ -894,8 +894,10 @@ Cartesian sphere.
 \section{MoCHII emission lines}
 MoCafe transports an optically thin optical or near-infrared line from the
 final MoCHII leaf grid. Use dust-only transport for lines with negligible gas
-absorption and resonant scattering. Select the MoCHII emissivity file and a
-block with its vacuum wavelength in Angstroms, for example
+absorption and resonant scattering. Given only the MoCHII emissivity file,
+MoCafe images every line of the file in one run (see \emph{All lines in one
+run} below). To image one line, also select a block with its vacuum
+wavelength in Angstroms, for example
 \begin{lstlisting}[style=nml]
  par%dust_model = 'astrodust'
  par%mochii_emis_file = 'hei_high_density_emis.h5'
@@ -995,6 +997,89 @@ depths at 912 Angstroms help assess whether the dust could have changed the
 ionization balance.
 The H$\beta$ example and its executed notebook are in
 \file{examples/mochii\_line/}.
+
+\paragraph{All lines in one run.}
+\begin{sloppypar}\noindent
+Without \pp{mochii\_emis\_block} and \pp{mochii\_emis\_wavelength}
+MoCafe images every transition of the emission file with a positive luminosity; Ly$\alpha$
+is skipped, since it needs resonant transfer. The scattered and direct
+images, and the unattenuated direct image if \pp{save\_direc0} is set, gain
+a line axis, $J(x,y,l)$, and the dataset \code{LineWavelength} lists the
+vacuum wavelengths in Angstroms. Each line image has the units of a run of
+that line alone. Stokes, $J_\lambda$, dust emission, modified random walk
+and all-sky outputs are not available in this mode. The example
+\file{examples/mochii\_all\_lines/} images the 32 lines of a dusty MoCHII
+clump model for three observers and shows them in an executed notebook.
+\end{sloppypar}
+
+Lines of similar dust cross section share one transport, a group. The grid
+carries the smallest cross section $C_{\rm grid}$ of all lines. A photon of
+group $g$ starts from the mixture $p_g(c)=N_g^{-1}\sum_{l\in g} q_l(c)$ of
+the normalized leaf luminosities $q_l$ of its $N_g$ lines, travels with the
+smallest cross section $C_0$ of the group and the mean asymmetry factor
+$g_0$ of its lines, and is not absorbed. Each line $l$ carries the weight
+\begin{equation}
+ w_l=\frac{L_l}{L}\,\frac{q_l(c)}{p_g(c)}\,\frac{N_\gamma}{M_g}
+ \prod_k a_l\,s_l e^{(1-s_l)\tau_k}
+ \prod_k \frac{\Phi(\mu_k|g_l)}{\Phi(\mu_k|g_0)},
+ \qquad s_l=\frac{C_l}{C_0},
+\end{equation}
+with $L_l$ the line luminosity, $L$ the total of all lines, $N_\gamma$ the
+photons of the run (\pp{no\_photons}), $M_g\propto N_g$ those of the group,
+$\tau_k$ the free-path depth at $C_0$ of segment $k$ (the forced first
+flight included), $a_l$ the albedo, and $\Phi$ the Henyey-Greenstein
+function at the sampled scattering cosine $\mu_k$. The optical-depth factor
+is that of Jonsson (2006), and the phase-function ratio that of Seon (2010).
+The peel-off of line $l$ uses $\Phi(\cos\alpha|g_l)$ and the attenuation
+$e^{-(C_l/C_{\rm grid})\tau}$.
+
+Lines are taken in ascending cross section. A line joins the open group when
+\begin{enumerate}
+\item $\ln(s_l)\,\tau_{{\rm max},l}\le$ \pp{line\_group\_tau} (default 1),
+  with $\tau_{{\rm max},l}$ the realized center-to-edge depth at $C_l$;
+\item $s_l\le$ \pp{line\_group\_smax} (default 2);
+\item $\eta_m N_g/s_m\ge$ \pp{line\_group\_emin} (default 1) for every
+  line $m$ of the trial group, where
+  $\eta_m=\left[\sum_c q_m^2(c)/p_g(c)\right]^{-1}$.
+\end{enumerate}
+Otherwise it opens a new group. The weight variance grows as
+$\exp[k(s-1)^2]$ over $k$ scatterings, and $k\sim\tau^2$ in a thick medium;
+criterion 1 keeps $(s-1)\tau$ of order one. In a thin medium the next
+interaction at $C_0$ after a scattering is $s$ times less likely than at
+$C_l$, so multiply scattered light, which dominates faint outskirts, is
+sampled $s$ times less often with $s$ times the weight; criterion 2 bounds
+this. The mixture source has the efficiency $\eta_m N_g\ge1$ against a run
+of line $m$ alone, and $\eta_m N_g/s_m$ is the efficiency of its multiply
+scattered light; criterion 3 keeps it at least that of a run of the line
+alone. Because the direct image is peeled off at the launch of the same
+photons, the groups of the scattered light also set its efficiency,
+$\eta_m N_g\ge1$. The log lists the groups, $s$, $\tau_{\rm crit}$, $\eta$
+and $\eta N/s$ before the transport.
+
+The defaults were tested on a $48^3$ MoCHII cube with 32 lines between 1640
+and 21661 Angstroms and center-to-edge depths from 0.01 to 16. The images
+agreed with those of each line alone, pixel by pixel in every brightness
+range down to $10^{-5}$ of the peak, and no brightness range was noisier
+than in runs of the lines alone at equal photons per line. On the clump
+model of \file{examples/mochii\_all\_lines/}, whose clumps are two dust
+optical depths across at H$\alpha$, seven lines seen from three directions
+agreed with runs of the lines alone within 1 percent in total flux and
+4 percent in ring profiles, and their typical pixel errors were smaller than
+in those runs at equal photons per line. The node-shared
+memory holds $8\,n_{\rm leaf}(n_{\rm line}+n_{\rm group})$ bytes for the
+line luminosities and the group distributions, and each process holds the
+images, $16\,n_x n_y n_{\rm line}$ bytes ($24\,n_x n_y n_{\rm line}$ with
+\pp{save\_direc0}).
+
+\paragraph{Models without dust.}
+\begin{sloppypar}\noindent
+When every leaf has zero dust opacity (\pp{ion\_add\_dust}\,$=$\,\code{.false.},
+\pp{dust\_density\_law}\,$=$\,\code{'none'} or a zero dust abundance),
+nothing is scattered and the direct image is the unattenuated one. MoCafe
+then writes that image alone, as \code{Direct0}, for one line or with a line
+axis for all lines; \code{Scattered} and \code{Direct} are not written, and
+all lines form one group.
+\end{sloppypar}
 
 \section{Output Products}
 %=============================================================================

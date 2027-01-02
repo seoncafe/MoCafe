@@ -4,6 +4,7 @@ module mochii_source_mod
   use memory_mod, only: create_shared_mem
   use cellinfo_mod, only: ncell_total, cell_center, cell_volume, cell_random_position_u
   use octree_mod, only: amr_find_leaf
+  use mochii_lines_mod
   use mpi
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
@@ -24,6 +25,8 @@ module mochii_source_mod
   ! Vacuum wavelength tolerance accommodates tabulation rounding of the same
   ! transition; it must never combine distinct lines in a grey transport run.
   real(wp), parameter :: wavelength_tolerance = 1.0e-5_wp
+  !--- transition index of each line in its block (mochii_all_lines)
+  integer, allocatable :: line_transition(:)
 contains
   subroutine source_error(message)
     character(*), intent(in) :: message
@@ -142,6 +145,8 @@ contains
     logical :: has_xhii, has_xhi
     real(wp) :: volume_factor
     real(wp) :: selected, reference, block_luminosity
+    !--- leaf volume [cm^3], kept for the line luminosities of mochii_all_lines
+    real(wp), allocatable :: leaf_volume(:)
     if (mochii_nleaf > 0) return
     if (mpar%p_rank == 0) then
       call read_vector('LeafSize', sizes)
@@ -205,7 +210,10 @@ contains
       allocate(lum(mochii_nleaf))
       lum = 0.0_wp
       reference = 0.0_wp
+      leaf_volume = volume_factor*(sizes*mochii_dist_cm)**3
+      if (mochii_all_lines) call survey_line_blocks(leaf_volume)
       do b=1,8
+        if (mochii_all_lines) exit
         if (len_trim(par%mochii_emis_block(b)) == 0) then
           if (par%mochii_emis_wavelength(b)/=0) call source_error('wavelength supplied without an emissivity block')
           cycle
@@ -254,14 +262,17 @@ contains
         call compare_text_luminosity(trim(par%mochii_emis_block(b)),wave(nt),block_luminosity)
         deallocate(wave, emis)
       enddo
-      if (reference == 0.0_wp) call source_error('no emissivity blocks selected')
-      if (abs(reference-1215.67_wp)<0.2_wp) call source_error('Ly-alpha requires resonant transfer')
-      mochii_wavelength = reference
-      mochii_leaf_lum = lum*volume_factor*(sizes*mochii_dist_cm)**3
-      if (any(.not.ieee_is_finite(mochii_leaf_lum))) call source_error('non-finite leaf luminosity')
-      if (sum(mochii_leaf_lum) <= 0.0_wp) call source_error('zero line luminosity')
+      if (.not.mochii_all_lines) then
+        if (reference == 0.0_wp) call source_error('no emissivity blocks selected')
+        if (abs(reference-1215.67_wp)<0.2_wp) call source_error('Ly-alpha requires resonant transfer')
+        mochii_wavelength = reference
+        mochii_leaf_lum = lum*leaf_volume
+        if (any(.not.ieee_is_finite(mochii_leaf_lum))) call source_error('non-finite leaf luminosity')
+        if (sum(mochii_leaf_lum) <= 0.0_wp) call source_error('zero line luminosity')
+      endif
       deallocate(sizes, xyz, nh, xhi, xhii, lum)
     endif
+    if (mochii_all_lines) call read_line_maps(leaf_volume)
     call MPI_BCAST(mochii_dist_cm, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
     call MPI_BCAST(mochii_wavelength, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
     call MPI_BCAST(mochii_sphere_r, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
@@ -276,6 +287,158 @@ contains
     endif
     call MPI_BARRIER(MPI_COMM_WORLD, ierr)
   end subroutine
+
+  !---------------------------------------------------------------------------
+  !--- names of the emissivity blocks: sections wl_<block> of the file
+  subroutine list_line_blocks(blocks)
+    character(len=32), allocatable, intent(out) :: blocks(:)
+    type(io_file_type) :: file
+    character(len=128) :: extname
+    character(len=32)  :: found(256)
+    integer :: status, key_status, n
+
+    status = 0
+    call io_open_old(file, trim(par%mochii_emis_file), status)
+    if (status /= 0) call source_error('cannot open '//trim(par%mochii_emis_file))
+    n = 0
+    do
+      extname    = ''
+      key_status = 0
+      call io_get_keyword(file, 'EXTNAME', extname, key_status)
+      if (key_status == 0 .and. extname(1:3) == 'wl_') then
+        if (n == size(found)) call source_error('more than 256 emissivity blocks')
+        n        = n + 1
+        found(n) = extname(4:)
+      endif
+      call io_move_to_next_section(file, status)
+      if (status /= 0) exit
+    enddo
+    status = 0
+    call io_close(file, status)
+    blocks = found(1:n)
+  end subroutine list_line_blocks
+
+  !---------------------------------------------------------------------------
+  !--- emissivity of one block with the leaf axis first: emis(nleaf, nwave)
+  subroutine read_block_emissivity(block, nwave, emis)
+    character(*),          intent(in)  :: block
+    integer,               intent(in)  :: nwave
+    real(wp), allocatable, intent(out) :: emis(:,:)
+    real(wp), allocatable :: matrix(:,:)
+    integer :: axis
+
+    call read_matrix('emis_'//trim(block), matrix)
+    axis = 0
+    if (size(matrix,1) == mochii_nleaf) axis = 1
+    if (size(matrix,2) == mochii_nleaf) then
+      if (axis /= 0) call source_error('ambiguous emissivity leaf axis')
+      axis = 2
+    endif
+    if (axis == 0) call source_error('emissivity has no leaf axis')
+    if (size(matrix,3-axis) /= nwave) call source_error('emissivity transition count differs from wavelengths')
+    if (any(.not.ieee_is_finite(matrix)) .or. any(matrix < 0.0_wp)) call source_error('invalid emissivity')
+    if (axis == 1) then
+      call move_alloc(matrix, emis)
+    else
+      emis = transpose(matrix)
+    endif
+  end subroutine read_block_emissivity
+
+  !---------------------------------------------------------------------------
+  !--- mochii_all_lines, rank 0: every transition of every block with a
+  !--- positive luminosity, Ly-alpha excepted (it needs resonant transfer)
+  subroutine survey_line_blocks(leaf_volume)
+    real(wp), intent(in) :: leaf_volume(:)
+    character(len=32), allocatable :: blocks(:), tmp_block(:)
+    real(wp), allocatable :: wave(:), emis(:,:), tmp_wave(:), tmp_lum(:)
+    integer,  allocatable :: tmp_t(:)
+    integer  :: b, t, total
+    real(wp) :: lum
+
+    call list_line_blocks(blocks)
+    if (size(blocks) == 0) call source_error('no emissivity blocks in the file')
+
+    !--- capacity: all transitions of all blocks
+    total = 0
+    do b = 1, size(blocks)
+      call read_vector('wl_'//trim(blocks(b)), wave)
+      total = total + size(wave)
+    enddo
+    allocate(tmp_block(total), tmp_wave(total), tmp_lum(total), tmp_t(total))
+
+    !--- lines with a positive luminosity
+    nline = 0
+    do b = 1, size(blocks)
+      call read_vector('wl_'//trim(blocks(b)), wave)
+      if (any(.not.ieee_is_finite(wave)) .or. any(wave <= 0.0_wp)) call source_error('invalid wavelengths')
+      call read_block_emissivity(blocks(b), size(wave), emis)
+      do t = 1, size(wave)
+        if (abs(wave(t)-1215.67_wp) < 0.2_wp) then
+          write(*,'(3a)') 'MoCHII all lines: Ly-alpha of block ', trim(blocks(b)), &
+            ' skipped (resonant transfer)'
+          cycle
+        endif
+        lum = sum(emis(:,t)*leaf_volume)
+        if (.not.(lum > 0.0_wp)) cycle
+        nline            = nline + 1
+        tmp_block(nline) = blocks(b)
+        tmp_wave(nline)  = wave(t)
+        tmp_lum(nline)   = lum
+        tmp_t(nline)     = t
+      enddo
+    enddo
+    if (nline == 0) call source_error('zero line luminosity')
+    line_block      = tmp_block(1:nline)
+    line_wave       = tmp_wave(1:nline)
+    line_lum        = tmp_lum(1:nline)
+    line_transition = tmp_t(1:nline)
+  end subroutine survey_line_blocks
+
+  !---------------------------------------------------------------------------
+  !--- mochii_all_lines, all ranks: broadcast the line list and fill the
+  !--- node-shared leaf luminosity of each line (rank 0 reads the blocks)
+  subroutine read_line_maps(leaf_volume)
+    real(wp), allocatable, intent(in) :: leaf_volume(:)
+    real(wp), allocatable :: wave(:), emis(:,:)
+    integer :: l, ierr
+
+    !--- line list
+    call MPI_BCAST(nline, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+    if (mpar%p_rank /= 0) then
+      allocate(line_block(nline), line_wave(nline), line_lum(nline), line_transition(nline))
+    endif
+    call MPI_BCAST(line_block, 32*nline, MPI_CHARACTER, 0, MPI_COMM_WORLD, ierr)
+    call MPI_BCAST(line_wave, nline, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
+    call MPI_BCAST(line_lum, nline, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD, ierr)
+    call MPI_BCAST(line_transition, nline, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+    allocate(line_w(nline))
+    line_w = 0.0_wp
+
+    !--- leaf luminosities; their sum is the total leaf luminosity
+    call create_shared_mem(line_leaf_lum, [mochii_nleaf,nline])
+    if (mpar%p_rank == 0) then
+      do l = 1, nline
+        if (l == 1) then
+          call read_vector('wl_'//trim(line_block(l)), wave)
+          call read_block_emissivity(line_block(l), size(wave), emis)
+        else if (line_block(l) /= line_block(l-1)) then
+          call read_vector('wl_'//trim(line_block(l)), wave)
+          call read_block_emissivity(line_block(l), size(wave), emis)
+        endif
+        line_leaf_lum(:,l) = emis(:,line_transition(l))*leaf_volume
+      enddo
+      mochii_leaf_lum = sum(line_leaf_lum, dim=2)
+      write(*,'(a,i0,a)') 'MoCHII all lines: ', nline, ' lines'
+      do l = 1, nline
+        write(*,'(a,a8,a,f12.3,a,es14.6)') '   block ', trim(line_block(l)), '  lambda [A] = ', &
+          line_wave(l), '  L [erg/s] = ', line_lum(l)
+      enddo
+    endif
+    if (mpar%h_rank == 0) then
+      call MPI_BCAST(line_leaf_lum, mochii_nleaf*nline, MPI_DOUBLE_PRECISION, 0, &
+                     mpar%SAME_HRANK_COMM, ierr)
+    endif
+  end subroutine read_line_maps
 
   subroutine compare_text_luminosity(block_name, wavelength, luminosity)
     character(*), intent(in) :: block_name
@@ -396,9 +559,98 @@ contains
       deallocate(seen)
     endif
     call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+    if (mochii_all_lines) call setup_line_groups()
     source_ready = .true.
     if (mpar%p_rank == 0) write(*,'(a,es22.14)') 'MoCHII total line luminosity [erg/s] = ',total
   end subroutine
+
+  !---------------------------------------------------------------------------
+  !--- mochii_all_lines: group the lines (rank 0), broadcast the groups, set
+  !--- the photons of each group and the node-shared mixture distributions
+  subroutine setup_line_groups()
+    integer,  allocatable :: nmember(:)
+    real(wp), allocatable :: eta(:)
+    integer(int64) :: id_last
+    integer  :: g, i, l, ierr, n
+
+    !--- without dust no line interacts, whatever its cross section: s = 1
+    if (mochii_dust_free) line_s = 1.0_wp
+
+    !--- groups (rank 0); par%taumax is the realized depth at C_grid
+    if (mpar%p_rank == 0) call group_lines(par%taumax)
+    call MPI_BCAST(ngroup, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+    if (mpar%p_rank /= 0) allocate(group_first(ngroup), group_last(ngroup), group_line(nline))
+    call MPI_BCAST(group_first, ngroup, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+    call MPI_BCAST(group_last, ngroup, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+    call MPI_BCAST(group_line, nline, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+
+    !--- reference cross section, simulated asymmetry factor (mean of the
+    !--- members), and photons proportional to the line count
+    allocate(line_group(nline), group_s0(ngroup), group_g0(ngroup), group_id_last(ngroup))
+    allocate(nmember(ngroup))
+    id_last = 0
+    do g = 1, ngroup
+       nmember(g)  = group_last(g) - group_first(g) + 1
+       group_s0(g) = line_s(group_line(group_first(g)))
+       group_g0(g) = 0.0_wp
+       do i = group_first(g), group_last(g)
+          l             = group_line(i)
+          line_group(l) = g
+          group_g0(g)   = group_g0(g) + line_hgg(l)
+       enddo
+       group_g0(g) = group_g0(g)/nmember(g)
+       if (g < ngroup) then
+          id_last = id_last + nint(real(par%nphotons,wp)*nmember(g)/nline, int64)
+       else
+          id_last = par%nphotons
+       endif
+       group_id_last(g) = id_last
+    enddo
+    if (any(group_id_last(1:ngroup) - [0_int64, group_id_last(1:ngroup-1)] < 1)) &
+       call source_error('fewer photons than line groups')
+
+    !--- cumulative mixture distribution p_g = (1/N_g) sum_l q_l of each group
+    call create_shared_mem(group_cdf, [mochii_nleaf,ngroup])
+    if (mpar%h_rank == 0) then
+       do g = 1, ngroup
+          group_cdf(:,g) = 0.0_wp
+          do i = group_first(g), group_last(g)
+             l = group_line(i)
+             group_cdf(:,g) = group_cdf(:,g) + line_leaf_lum(:,l)/line_lum(l)
+          enddo
+          do n = 2, mochii_nleaf
+             group_cdf(n,g) = group_cdf(n,g) + group_cdf(n-1,g)
+          enddo
+          group_cdf(:,g)            = group_cdf(:,g)/group_cdf(mochii_nleaf,g)
+          group_cdf(mochii_nleaf,g) = 1.0_wp
+       enddo
+    endif
+    call MPI_BARRIER(MPI_COMM_WORLD, ierr)
+
+    !--- table of the groups: s = C_ext/C_0, tau_crit = ln(s)*taumax_l, and
+    !--- eta*N/s of criterion (3) (mochii_lines_mod)
+    if (mpar%p_rank == 0) then
+       write(*,'(a,i0,a,i0,a,es11.4)') 'MoCHII line groups: ', nline, ' lines in ', ngroup, &
+          ' groups; taumax(C_grid) = ', par%taumax
+       write(*,'(a,f7.3,a,f7.3,a,f7.3)') '   line_group_tau = ', par%line_group_tau, &
+          ', line_group_smax = ', par%line_group_smax, ', line_group_emin = ', par%line_group_emin
+       write(*,'(a)') '  group  block     lambda[A]           s   tau_crit   albedo       g    eta' // &
+                      '  eta*N/s     g0      photons'
+       do g = 1, ngroup
+          allocate(eta(nmember(g)))
+          call mixture_eta(group_line(group_first(g):group_last(g)), eta)
+          do i = group_first(g), group_last(g)
+             l = group_line(i)
+             write(*,'(i7,2x,a8,f12.3,f12.5,f11.4,f9.4,f8.4,f7.3,f9.3,f7.3,i13)') g, line_block(l), &
+                line_wave(l), line_s(l)/group_s0(g), &
+                log(line_s(l)/group_s0(g))*par%taumax*line_s(l), line_albedo(l), line_hgg(l), &
+                eta(i-group_first(g)+1), eta(i-group_first(g)+1)*nmember(g)*group_s0(g)/line_s(l), &
+                group_g0(g), group_id_last(g) - merge(0_int64, group_id_last(max(g-1,1)), g == 1)
+          enddo
+          deallocate(eta)
+       enddo
+    endif
+  end subroutine setup_line_groups
 
   subroutine gen_mochii_photon(grid, photon)
     use random, only: rand_number
@@ -420,6 +672,10 @@ contains
     integer :: lo, hi, mid
     real(wp) :: cost, sint, phi
     if (.not.source_ready) call source_error('source CDF is not initialized')
+    if (mochii_all_lines) then
+      call gen_line_group_photon(grid, photon, u)
+      return
+    endif
     lo = 1
     hi = mochii_nleaf
     do while (lo < hi)
@@ -447,4 +703,70 @@ contains
     photon%nscatt = 0
     photon%inside = .true.
   end subroutine
+
+  !---------------------------------------------------------------------------
+  !--- mochii_all_lines: the group follows from the photon id; the leaf is
+  !--- drawn from the mixture of the group, and each member line gets the source
+  !--- weight w_l = L_l(c)/L_norm * nphotons/(M_g p_g(c)), L_l(c) the leaf
+  !--- luminosity of the line and p_g(c) the mixture probability of the leaf
+  subroutine gen_line_group_photon(grid, photon, u)
+    type(grid_type),   intent(in)    :: grid
+    type(photon_type), intent(inout) :: photon
+    real(wp),          intent(in)    :: u(:)
+    integer  :: g, i, l, lo, hi, mid
+    real(wp) :: cost, sint, phi, p, nphot_group
+
+    !--- group of the photon id
+    g = 1
+    do while (photon%id > group_id_last(g))
+      g = g + 1
+    enddo
+    photon_group = g
+    nphot_group  = real(group_id_last(g) - merge(0_int64, group_id_last(max(g-1,1)), g == 1), wp)
+
+    !--- leaf from the mixture of the group
+    lo = 1
+    hi = mochii_nleaf
+    do while (lo < hi)
+      mid = lo+(hi-lo)/2
+      if (u(1) < group_cdf(mid,g)) then
+        hi = mid
+      else
+        lo = mid+1
+      endif
+    enddo
+
+    !--- mixture probability of the leaf and source weights of the members
+    p = 0.0_wp
+    do i = group_first(g), group_last(g)
+      l = group_line(i)
+      p = p + line_leaf_lum(lo,l)/line_lum(l)
+    enddo
+    p = p/(group_last(g)-group_first(g)+1)
+    do i = group_first(g), group_last(g)
+      l         = group_line(i)
+      line_w(l) = line_leaf_lum(lo,l)/par%luminosity*real(par%nphotons,wp)/(nphot_group*p)
+    enddo
+
+    !--- position and isotropic direction
+    call cell_random_position_u(grid, emitting_cell(lo), photon, u(2),u(3),u(4))
+    cost = 2.0_wp*u(5)-1.0_wp
+    sint = sqrt(max(0.0_wp,1.0_wp-cost*cost))
+    phi  = twopi*u(6)
+    photon%kx = sint*cos(phi)
+    photon%ky = sint*sin(phi)
+    photon%kz = cost
+
+    !--- transport at the reference line of the group; the photon is not
+    !--- absorbed (the albedo enters the line weights)
+    l = group_line(group_first(g))
+    photon%lambda  = line_wave(l)*1.0e-4_wp
+    photon%s_ext   = group_s0(g)
+    photon%albedo  = line_albedo(l)
+    photon%hgg     = group_g0(g)
+    photon%Lpacket = par%luminosity/real(par%nphotons,wp)
+    photon%wgt     = 1.0_wp
+    photon%nscatt  = 0
+    photon%inside  = .true.
+  end subroutine gen_line_group_photon
 end module mochii_source_mod

@@ -1,0 +1,41 @@
+&parameters
+ ! MoCHII v1.20 examples/clump_escape/fcov1_dust_emis.h5: 1081 clumps
+ ! (radius 0.15 pc, n_H = 1e4 cm^-3) in a shell of radii 0.5-4 pc around
+ ! a central star, 32 lines.  Without mochii_emis_block every line of the
+ ! file is imaged.
+ par%mochii_emis_file = 'fcov1_dust_emis.h5'
+ par%grid_type = 'clump'
+ par%rmax = 4.0
+ par%rmin = 0.5
+ par%distance_unit = 'pc'
+ ! dust of the MoCHII solve (fcov1_dust.in): global_dgr with the astrodust
+ ! grains
+ par%dust_density_law = 'global_dgr'
+ par%relative_DGR = 1.0
+ par%ion_add_dust = .true.
+ par%dust_model = 'astrodust'
+ par%xHI_init = 0.001
+ par%save_direc0 = .true.
+ ! three observers: along +z, along +x, and along the diagonal (1,1,1);
+ ! their images go to all_lines_001.h5, all_lines_002.h5 and all_lines_003.h5
+ par%obsx(1) = 0
+ par%obsy(1) = 0
+ par%obsz(1) = 1
+ par%obsx(2) = 1
+ par%obsy(2) = 0
+ par%obsz(2) = 0
+ par%obsx(3) = 1
+ par%obsy(3) = 1
+ par%obsz(3) = 1
+ par%distance = 1000
+ par%nxim = 81
+ par%nyim = 81
+ par%no_photons = 16777216
+ par%no_print = 16777216
+ par%iseed = 1234
+ par%launch_sequence = 'sobol'
+ par%qmc_seed = 12345
+ par%use_master_slave = .false.
+ par%file_format = 'hdf5'
+ par%out_file = 'all_lines.h5'
+/

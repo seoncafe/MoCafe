@@ -148,6 +148,16 @@ public
      character(len=1024) :: mochii_emis_file = ''
      character(len=32) :: mochii_emis_block(8) = ''
      real(wp) :: mochii_emis_wavelength(8) = 0.0_wp  ! vacuum Angstrom
+     !--- without mochii_emis_block every transition of the emission file is
+     !--- imaged in one run: lines of similar dust cross section share one
+     !--- transport, the image of each line obtained by reweighting; the
+     !--- grouping criteria (mochii_lines_mod) are
+     !---   line_group_tau : largest ln(C_l/C_0)*taumax_l within a group
+     !---   line_group_smax: largest C_l/C_0 within a group
+     !---   line_group_emin: smallest eta_l*N_g/(C_l/C_0) of a member
+     real(wp) :: line_group_tau   = 1.0_wp
+     real(wp) :: line_group_smax  = 2.0_wp
+     real(wp) :: line_group_emin  = 1.0_wp
      !--- MoCHII line images take the dust amount by the rules of the MoCHII
      !--- solve, from the same keys: dust_density_law, relative_DGR, Z_global, Z_ref,
      !--- f_ion_dust, f_pah, f_ion_pah, xHI_init, amr_file, clump_input_file,
@@ -556,6 +566,10 @@ public
      real(kind=wp), pointer :: scatt_sed(:,:,:)  => null()
      real(kind=wp), pointer :: direc_sed(:,:,:)  => null()
      real(kind=wp), pointer :: direc0_sed(:,:,:) => null()
+     !--- 3-D line images (nxim,nyim,nline) used when mochii_all_lines = .true.
+     real(kind=wp), pointer :: scatt_line(:,:,:)  => null()
+     real(kind=wp), pointer :: direc_line(:,:,:)  => null()
+     real(kind=wp), pointer :: direc0_line(:,:,:) => null()
      real(kind=wp), pointer :: direc(:,:)  => null()
      real(kind=wp), pointer :: direc0(:,:) => null()
      real(kind=wp), pointer :: I(:,:)      => null()
@@ -594,6 +608,14 @@ public
   ! globar parameters
   type(params_type) :: par
   type(params_mpi)  :: mpar
+
+  !--- MoCHII run mode, derived from the input (not input keys)
+  !---   mochii_all_lines: no mochii_emis_block given; every line is imaged (setup)
+  !---   mochii_dust_free: zero dust opacity in every leaf; the direct image is
+  !---                     the unattenuated one and is written as Direct0 alone
+  !---                     (mochii_grid_create)
+  logical :: mochii_all_lines = .false.
+  logical :: mochii_dust_free = .false.
   type(scattering_matrix_type) :: scatt_mat
   type(observer_type), allocatable :: observer(:)
 

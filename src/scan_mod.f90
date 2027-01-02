@@ -52,7 +52,8 @@ module scan_mod
 
   !--- carrier for each segment: the free-path optical depth tau_k just drawn for the
   !--- segment leading to the current scattering (set by run_simulation, read by
-  !--- the scan scatter routine).  Only meaningful when par%use_tau_list = .true.
+  !--- the scan scatter routine and by scatter_dust_lines).  Only meaningful when
+  !--- par%use_tau_list or mochii_all_lines is .true.
   real(kind=wp) :: scan_tau_step = 0.0_wp
 
 contains

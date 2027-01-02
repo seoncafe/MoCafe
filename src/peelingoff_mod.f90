@@ -4,6 +4,8 @@ module peelingoff_mod
   use mathlib
   use memory_mod
   use scan_mod
+  use mochii_lines_mod, only : line_s, line_hgg, line_w, group_first, group_last, group_line, &
+                               photon_group
   !--- Lucy energy iterations transport photons for the J_lambda tally only,
   !--- with no observer contribution.  peel_enabled = .false. turns the SED
   !--- peel routines into no-ops during those passes (restored for imaging).
@@ -409,6 +411,104 @@ subroutine peeling_scattered_photon_nostokes_scan_tau(photon,grid)
      endif
   enddo
 end subroutine peeling_scattered_photon_nostokes_scan_tau
+!--------------------------------------------------
+subroutine peeling_direct_photon_lines(photon,grid)
+  implicit none
+  !--- All MoCHII lines (mochii_all_lines): direct peel-off of each member
+  !--- line of the photon group, direc_line(ix,iy,l) += exp(-s_l*tau)*wgt0*w_l,
+  !--- with s_l = C_l/C_grid and tau the grid optical depth to the observer.
+  !--- The unattenuated image (save_direc0) adds wgt0*w_l.
+  type(photon_type), intent(in) :: photon
+  type(grid_type),   intent(in) :: grid
+  ! local variables
+  type(photon_type) :: pobs
+  real(kind=wp) :: r2,r,vdet(3),wgt0,tau
+  integer :: ix,iy,i,k,il,l
+
+  do k=1, par%nobs
+     pobs    = photon
+     pobs%kx = (observer(k)%x-photon%x)
+     pobs%ky = (observer(k)%y-photon%y)
+     pobs%kz = (observer(k)%z-photon%z)
+     r2      = pobs%kx*pobs%kx + pobs%ky*pobs%ky + pobs%kz*pobs%kz
+     r       = sqrt(r2)
+     pobs%kx = pobs%kx/r
+     pobs%ky = pobs%ky/r
+     pobs%kz = pobs%kz/r
+
+     do i=1,3
+        vdet(i) = observer(k)%rmatrix(i,1) * pobs%kx + &
+                  observer(k)%rmatrix(i,2) * pobs%ky + &
+                  observer(k)%rmatrix(i,3) * pobs%kz
+     enddo
+
+     ix = floor(atan2(-vdet(1),vdet(3))*rad2deg/observer(k)%dxim+observer(k)%nxim/2.0_wp) + 1
+     iy = floor(atan2(-vdet(2),vdet(3))*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
+
+     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
+        call raytrace_to_edge(pobs,grid,tau)
+        wgt0 = 1.0_wp/(fourpi*r2) * photon%wgt
+        do il = group_first(photon_group), group_last(photon_group)
+           l = group_line(il)
+           observer(k)%direc_line(ix,iy,l) = observer(k)%direc_line(ix,iy,l) &
+                                           + exp(-line_s(l)*tau) * wgt0 * line_w(l)
+        enddo
+        if (par%save_direc0) then
+           do il = group_first(photon_group), group_last(photon_group)
+              l = group_line(il)
+              observer(k)%direc0_line(ix,iy,l) = observer(k)%direc0_line(ix,iy,l) &
+                                               + wgt0 * line_w(l)
+           enddo
+        endif
+     endif
+  enddo
+end subroutine peeling_direct_photon_lines
+!--------------------------------------------------
+subroutine peeling_scattered_photon_lines(photon,grid)
+  implicit none
+  !--- All MoCHII lines (mochii_all_lines): scattered peel-off of each
+  !--- member line, with its own phase function Phi(cosa|g_l), attenuation
+  !--- exp(-s_l*tau) and weight w_l (albedo, segment and direction factors).
+  type(photon_type), intent(in) :: photon
+  type(grid_type),   intent(in) :: grid
+  ! local variables
+  type (photon_type) :: pobs
+  real(kind=wp) :: r2,r,vdet(3)
+  real(kind=wp) :: cosa,base0,tau
+  integer       :: ix,iy,i,k,il,l
+
+  do k=1, par%nobs
+     pobs    = photon
+     pobs%kx = (observer(k)%x-photon%x)
+     pobs%ky = (observer(k)%y-photon%y)
+     pobs%kz = (observer(k)%z-photon%z)
+     r2      = pobs%kx*pobs%kx + pobs%ky*pobs%ky + pobs%kz*pobs%kz
+     r       = sqrt(r2)
+     pobs%kx = pobs%kx/r
+     pobs%ky = pobs%ky/r
+     pobs%kz = pobs%kz/r
+
+     do i=1,3
+        vdet(i) = observer(k)%rmatrix(i,1) * pobs%kx + &
+                  observer(k)%rmatrix(i,2) * pobs%ky + &
+                  observer(k)%rmatrix(i,3) * pobs%kz
+     enddo
+
+     ix = floor(atan2(-vdet(1),vdet(3))*rad2deg/observer(k)%dxim+observer(k)%nxim/2.0_wp) + 1
+     iy = floor(atan2(-vdet(2),vdet(3))*rad2deg/observer(k)%dyim+observer(k)%nyim/2.0_wp) + 1
+
+     if (ix >= 1 .and. ix <= observer(k)%nxim .and. iy >= 1 .and. iy <= observer(k)%nyim) then
+        call raytrace_to_edge(pobs,grid,tau)
+        cosa  = photon%kx*pobs%kx + photon%ky*pobs%ky + photon%kz*pobs%kz
+        base0 = photon%wgt / r2
+        do il = group_first(photon_group), group_last(photon_group)
+           l = group_line(il)
+           observer(k)%scatt_line(ix,iy,l) = observer(k)%scatt_line(ix,iy,l) &
+                + base0 * hg_kernel(cosa, line_hgg(l))/fourpi * exp(-line_s(l)*tau) * line_w(l)
+        enddo
+     endif
+  enddo
+end subroutine peeling_scattered_photon_lines
 !--------------------------------------------------
 subroutine peeling_scattered_photon_stokes(photon,grid)
   implicit none

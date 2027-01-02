@@ -151,6 +151,7 @@ OBJS	= \
 	random_bulge.o \
 	sources_mod.o \
 	cellinfo_mod.o \
+	mochii_lines_mod.o \
 	mochii_source_mod.o \
 	mochii_optics_mod.o \
 	jtally_mod.o \

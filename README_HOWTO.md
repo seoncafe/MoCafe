@@ -966,12 +966,13 @@ and open [the executed Hβ notebook](examples/mochii_line/hbeta.ipynb).
 The script links the original emission file locally. The example uses the
 48³ Cartesian high-density nebula and the hydrogen recombination block at
 4862.7 Å. Its MoCHII solve is dust-free (`dust_density_law = 'none'`), and
-so is the image. The notebook checks
-the image luminosity against the emissivity integral and plots the direct,
-unattenuated, and scattered intensities.
+so is the image: MoCafe writes only the unattenuated image `Direct0`. The
+notebook checks the image luminosity against the emissivity integral and plots
+the unattenuated intensity.
 
-Set `mochii_emis_file`, `mochii_emis_block(i)`, and
-`mochii_emis_wavelength(i)` in the MoCafe namelist. Use vacuum Angstroms.
+Set `mochii_emis_file` in the MoCafe namelist to image every line of the
+file (see below). To image one line, also set `mochii_emis_block(i)` and
+`mochii_emis_wavelength(i)`. Use vacuum Angstroms.
 Supply the original distance unit and `grid_type` (`car`, `amr`, or `clump`).
 MoCafe assigns the dust by the rules of the MoCHII solve. It uses the same
 keys: `dust_density_law`, `relative_DGR`, `Z_global`, `Z_ref`, `f_ion_dust`, `f_pah`,
@@ -984,6 +985,23 @@ Clump runs also need `rmax` and `rmin` of the solve. The
 [User Guide](docs/MoCafe_v2.00_UserGuide.pdf) gives the formulas, the
 normalization, and the optical-depth diagnostics. Use this mode for lines
 optically thin to gas.
+
+Without `mochii_emis_block` and `mochii_emis_wavelength`, MoCafe images every
+line of the emission file in one run. Ly-alpha is skipped. The `Scattered` and
+`Direct` images (and `Direct0` with `save_direc0`) gain a line axis, and
+`LineWavelength` lists the vacuum wavelengths. Lines with similar dust cross sections share one transport. The
+image of each line follows by reweighting the photons for its own cross
+section, albedo, asymmetry factor, and emission map. The keys
+`line_group_tau` (default 1), `line_group_smax` (default 2), and
+`line_group_emin` (default 1) set the grouping. The log prints the groups
+before the transport, and the User Guide gives the criteria. The example
+`examples/mochii_all_lines/` images the 32 lines of a dusty MoCHII clump
+model (the MoCHII v1.20 example `clump_escape/fcov1_dust`) for three observers
+(along +z, +x, and the diagonal) and shows them in an executed notebook.
+
+A MoCHII model without dust (`ion_add_dust = .false.`, `dust_density_law =
+'none'`, or a zero dust abundance) scatters nothing. MoCafe then writes only
+the unattenuated image `Direct0`, with a line axis when all lines are imaged.
 
 Transfer the original scalar values and paths with the standard-library helper:
 

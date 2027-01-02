@@ -5,6 +5,8 @@ module scatter_mod
   use peelingoff_mod
   use scan_mod
   use jtally_mod, only : jt_on, jt_eabs
+  use mochii_lines_mod, only : line_s, line_albedo, line_hgg, line_w, group_first, group_last, &
+                               group_line, photon_group
   public
 contains
 
@@ -115,6 +117,57 @@ subroutine scatter_dust_nostokes_scan(photon,grid)
 
   return
 end subroutine scatter_dust_nostokes_scan
+!=====================================
+subroutine scatter_dust_lines(photon,grid)
+  implicit none
+  !--- All MoCHII lines (mochii_all_lines).  The photon travels at the
+  !--- reference cross section C_0 of its group (photon%s_ext = C_0/C_grid) and
+  !--- scatters with the group asymmetry factor g0 = photon%hgg; it does not
+  !--- lose weight (photon%wgt keeps the forced first flight only).  Each member
+  !--- line l, with s = C_l/C_0, updates its weight:
+  !---   before the peel: w_l *= a_l * s*exp((1-s)*tau)     (Jonsson 2006, eq. 31)
+  !---   after the cosine mu is drawn: w_l *= Phi(mu|g_l)/Phi(mu|g0)  (Seon 2010, eq. 2)
+  !--- tau = scan_tau_step, the free-path depth of the segment at C_0.
+  type(photon_type), intent(inout) :: photon
+  type(grid_type),   intent(inout) :: grid
+
+  real(kind=wp) :: cost,sint,phi,cosp,sinp,s
+  integer       :: il,l
+
+  photon%nscatt  = photon%nscatt + 1
+  par%nscatt_tot = par%nscatt_tot + 1
+
+  !--- albedo and segment factors (before the peel-off)
+  do il = group_first(photon_group), group_last(photon_group)
+     l         = group_line(il)
+     s         = line_s(l)/photon%s_ext
+     line_w(l) = line_w(l) * line_albedo(l) * s * exp((1.0_wp - s)*scan_tau_step)
+  enddo
+
+  call peeling_scattered_photon(photon,grid)
+
+  !--- scattering cosine from g0, then the phase-function ratio of each line
+  cost = rand_henyey_greenstein(photon%hgg)
+  sint = sqrt(1.0d0-cost**2)
+  do il = group_first(photon_group), group_last(photon_group)
+     l         = group_line(il)
+     line_w(l) = line_w(l) * hg_kernel(cost, line_hgg(l)) / hg_kernel(cost, photon%hgg)
+  enddo
+
+  !--- a packet whose line weights have all underflowed adds nothing more
+  if (maxval(line_w(group_line(group_first(photon_group):group_last(photon_group)))) <= 0.0_wp) &
+     photon%inside = .false.
+
+  !--- New phi
+  phi  = twopi * rand_number()
+  cosp = cos(phi)
+  sinp = sin(phi)
+
+  !--- New direction
+  call rotate_direction(photon%kx, photon%ky, photon%kz, cost, sint, cosp, sinp)
+
+  return
+end subroutine scatter_dust_lines
 !=====================================
 subroutine scatter_dust_stokes(photon,grid)
   implicit none

@@ -4,6 +4,7 @@ module observer_mod
   use memory_mod
   use scan_mod, only : scan_na, scan_ng, scan_nt
   use sed_mod,  only : sed_nlam
+  use mochii_lines_mod, only : nline
   implicit none
 contains
 
@@ -243,7 +244,11 @@ contains
      observer(i)%steradian_pix = par%dxim * par%dyim * (deg2rad**2)
 
      ! memory allocations of output images
-     if (par%use_tau_list) then
+     if (mochii_all_lines) then
+        !--- 3-D line images: (nxim, nyim, nline)
+        call create_mem(observer(i)%scatt_line, [par%nxim,par%nyim,nline])
+        call create_mem(observer(i)%direc_line, [par%nxim,par%nyim,nline])
+     else if (par%use_tau_list) then
         !--- 5-D scattered image: (nxim, nyim, n_albedo, n_hgg, n_tau) and a
         !--- 3-D direct image (nxim, nyim, n_tau).  The (a,g) axes are length 1
         !--- when use_ag_list = .false.
@@ -262,7 +267,9 @@ contains
         call create_mem(observer(i)%direc, [par%nxim,par%nyim])
      endif
      if (par%save_direc0) then
-        if (par%use_sed) then
+        if (mochii_all_lines) then
+           call create_mem(observer(i)%direc0_line,[par%nxim,par%nyim,nline])
+        else if (par%use_sed) then
            call create_mem(observer(i)%direc0_sed,[par%nxim,par%nyim,sed_nlam])
         else
            call create_mem(observer(i)%direc0,[par%nxim,par%nyim])
@@ -306,6 +313,9 @@ contains
      if (associated(observer(i)%direc_sed))  deallocate(observer(i)%direc_sed)
      if (associated(observer(i)%direc0))     deallocate(observer(i)%direc0)
      if (associated(observer(i)%direc0_sed)) deallocate(observer(i)%direc0_sed)
+     if (associated(observer(i)%scatt_line))  deallocate(observer(i)%scatt_line)
+     if (associated(observer(i)%direc_line))  deallocate(observer(i)%direc_line)
+     if (associated(observer(i)%direc0_line)) deallocate(observer(i)%direc0_line)
 
      if (associated(observer(i)%I)) deallocate(observer(i)%I)
      if (associated(observer(i)%Q)) deallocate(observer(i)%Q)

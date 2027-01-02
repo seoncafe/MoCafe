@@ -1,6 +1,7 @@
 module mochii_optics_mod
-  use define, only: wp, par, tinest
+  use define, only: wp, par, tinest, mochii_all_lines
   use mochii_source_mod, only: read_mochii_emissivity, mochii_wavelength
+  use mochii_lines_mod, only: nline, line_wave, line_cext, line_albedo, line_hgg, line_s
 #ifdef HDF5
   use hdf5io_mod, only: hdf5_finalize
 #endif
@@ -27,6 +28,16 @@ contains
        reference_cext=0
        diagnostic_cext=0
        par%cext_dust=0
+       if (mochii_all_lines) then
+          ! no grains: every line escapes unscattered (s = 1 keeps the
+          ! reweighting factors at one)
+          allocate(line_cext(nline), line_albedo(nline), line_hgg(nline), line_s(nline))
+          line_cext         = 0
+          line_albedo       = 0
+          line_hgg          = 0
+          line_s            = 1
+          mochii_wavelength = line_wave(1)
+       end if
        return
     end if
     if (par%ion_dust_kext=='') then
@@ -68,6 +79,7 @@ contains
           error stop 'Conflicting MoCHII optical properties at repeated wavelength'
     end do
     call read_mochii_emissivity()
+    if (mochii_all_lines) call line_optics(lam,alb,g,sigma)
     line_um=mochii_wavelength*1.e-4_wp
     wavelengths=[line_um,0.55_wp,0.0912_wp,par%lambda_ref]
     if(any(wavelengths<lam(1)).or.any(wavelengths>lam(n))) error stop 'MoCHII dust table lacks wavelength coverage'
@@ -86,6 +98,46 @@ contains
     par%cext_dust=diagnostic_cext(1)
     par%albedo=table_linear(lam,alb,line_um)
     par%hgg=table_linear(lam,g,line_um)
+  end subroutine
+
+  !---------------------------------------------------------------------------
+  ! mochii_all_lines: optics of every line, interpolated as the single
+  ! line above.  The grid takes the smallest cross section C_grid; the line of
+  ! that cross section becomes mochii_wavelength, so par%cext_dust, par%albedo
+  ! and par%hgg refer to it.  line_s = C_l/C_grid >= 1.
+  subroutine line_optics(lam, alb, g, sigma)
+    real(wp), intent(in) :: lam(:), alb(:), g(:), sigma(:)
+    real(wp) :: um, c_grid
+    integer  :: l, n
+
+    !--- C_ext, albedo and g at each line
+    n = size(lam)
+    allocate(line_cext(nline), line_albedo(nline), line_hgg(nline), line_s(nline))
+    do l = 1, nline
+       um = line_wave(l)*1.e-4_wp
+       if (um < lam(1) .or. um > lam(n)) error stop 'MoCHII dust table lacks wavelength coverage'
+       line_cext(l)   = table_log(lam, sigma, um)
+       line_albedo(l) = table_linear(lam, alb, um)
+       line_hgg(l)    = table_linear(lam, g, um)
+    end do
+
+    !--- cext_dust given in the input replaces C_ext/H at lambda_ref
+    if (explicit_cext_dust .and. par%cext_dust >= 0) then
+       if (table_log(lam, sigma, par%lambda_ref) <= 0) error stop 'Cannot rescale a zero reference cross section'
+       line_cext = line_cext*par%cext_dust/table_log(lam, sigma, par%lambda_ref)
+    end if
+
+    !--- grid cross section and the scalings
+    l                 = minloc(line_cext, dim=1)
+    c_grid            = line_cext(l)
+    mochii_wavelength = line_wave(l)
+    if (c_grid > 0) then
+       line_s = line_cext/c_grid
+    else if (all(line_cext == 0)) then
+       line_s = 1
+    else
+       error stop 'MoCHII dust table has zero extinction at some lines only'
+    end if
   end subroutine
 
   ! Interval of the ascending table x holding x0 inside it (interp_log and

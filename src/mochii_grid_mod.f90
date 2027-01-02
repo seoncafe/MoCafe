@@ -106,6 +106,11 @@ contains
     endif
     opacity=mochii_effective_density*par%cext_dust*par%distance2cm
     if(any(.not.ieee_is_finite(opacity)).or.any(opacity<0)) error stop 'Invalid MoCHII line extinction'
+    ! Without dust (no grains, the law 'none' or a zero abundance) every photon
+    ! escapes unscattered: the direct image is the unattenuated one and is
+    ! written as Direct0 alone, so no separate Direct0 image is collected.
+    mochii_dust_free=all(opacity==0)
+    if(mochii_dust_free) par%save_direc0=.false.
     if(clump) then
        call clump_depths(xyz,leaf_size,opacity,par%taumax,par%tauhomo)
     else
@@ -181,6 +186,7 @@ contains
        write(*,'(a,i0)') ' MoCHII final transport leaves: ',n
        write(*,'(a,3es16.7)') ' MoCHII coordinate center shift: ',mochii_center_shift
        write(*,'(a,2es16.7)') ' MoCHII line extinction range (code length inverse): ',minval(opacity),maxval(opacity)
+       if(mochii_dust_free) write(*,'(a)') ' MoCHII model without dust: the unattenuated image is written as Direct0'
     endif
   end subroutine
 

@@ -65,6 +65,21 @@ contains
         if (.not.(abs(par%rmin)<huge(1.0_wp)).or.max(0.0_wp,par%rmin)>=par%rmax) &
            error stop 'MoCHII clumps require rmin < rmax'
      end if
+     !--- without mochii_emis_block every line is imaged in one run; the
+     !--- photons carry line weights and are not absorbed, so only the
+     !--- scattered, direct and unattenuated direct images are supported
+     mochii_all_lines = all(par%mochii_emis_block == '')
+     if (mochii_all_lines) then
+        if (any(par%mochii_emis_wavelength /= 0)) &
+           error stop 'MoCHII mochii_emis_wavelength needs its mochii_emis_block'
+        if (par%save_jlam .or. par%use_dustemis .or. par%use_mrw .or. par%allsky) &
+           error stop 'MoCHII all-lines images support the scattered, direct and direct0 images only '// &
+                      '(no save_jlam, use_dustemis, use_mrw, allsky)'
+        if (.not.(par%line_group_tau >= 0) .or. .not.(par%line_group_smax >= 1) .or. &
+            .not.(par%line_group_emin >= 0)) &
+           error stop 'MoCHII all-lines images need line_group_tau >= 0, line_group_smax >= 1 '// &
+                      'and line_group_emin >= 0'
+     end if
   else if (any(par%mochii_emis_block/='').or.any(par%mochii_emis_wavelength/=0)) then
      error stop 'MoCHII line selection requires mochii_emis_file'
   end if
@@ -815,6 +830,13 @@ contains
      scattering => scatter_dust_stokes
   else
      scattering => scatter_dust_nostokes
+  endif
+
+  !--- all MoCHII lines: line weights in the scattering and both peel-offs
+  if (mochii_all_lines) then
+     scattering               => scatter_dust_lines
+     peeling_scattered_photon => peeling_scattered_photon_lines
+     peeling_direct_photon    => peeling_direct_photon_lines
   endif
 
   !--- procedure pointer for simulation run

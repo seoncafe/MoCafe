@@ -6,6 +6,7 @@ module write_mod
                        scan_nt, scan_tlist, scan_s, scan_taumax_ref
   use sed_mod,  only : reported_source_luminosity, sed_nlam, sed_wave, sed_dwave, sed_lum, sed_cext, &
                        sed_albedo, sed_hgg, sed_cext_ref
+  use mochii_lines_mod, only : line_wave
   implicit none
   private :: write_output_peeling
   public  :: write_output_car
@@ -45,6 +46,7 @@ contains
   character(len=:), allocatable :: filename1, filename_end
   real(real64)       :: min_value, min_value_tmp
   character(len=8)   :: ext
+  character(len=8)   :: direct_name   ! Direct, or Direct0 for a MoCHII model without dust
 
   if (present(suffix)) then
      filename_end = trim(suffix)
@@ -59,7 +61,10 @@ contains
 
   !--- updated on 2024.04.04
   if (par%out_bitpix == -32 .and. .not. par%out_bitpix_force) then
-     if (par%use_tau_list) then
+     if (mochii_all_lines) then
+        min_value     = minval(obs%scatt_line, obs%scatt_line > 0.0)
+        min_value_tmp = minval(obs%direc_line, obs%direc_line > 0.0)
+     else if (par%use_tau_list) then
         min_value     = minval(obs%scatt_agt, obs%scatt_agt > 0.0)
         min_value_tmp = minval(obs%direc_t,   obs%direc_t   > 0.0)
      else if (par%use_ag_list) then
@@ -82,8 +87,24 @@ contains
   call io_open_new(file,trim(filename1),status)
   if (status /= 0) error stop 'Cannot create output file '//trim(filename1)
 
+  !--- a MoCHII model without dust scatters nothing, and its direct image is
+  !--- the unattenuated one: it is written as Direct0 alone
+  if (mochii_dust_free) then
+     direct_name = 'Direct0'
+  else
+     direct_name = 'Direct'
+  endif
+
   !--- write scattered data
-  if (par%use_tau_list .and. par%use_ag_list) then
+  if (mochii_dust_free) then
+     !--- nothing is scattered
+  else if (mochii_all_lines) then
+     !--- 3-D line images: (x, y, line)
+     call io_append_image(file,obs%scatt_line,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
+     call io_put_keyword(file,'EXTNAME','Scattered','J(x,y,line) (intensity)',status)
+     call write_common_header(file,obs)
+  else if (par%use_tau_list .and. par%use_ag_list) then
      !--- 5-D scattered image: (x, y, albedo, hgg, tau)
      call io_append_image(file,obs%scatt_agt,status,bitpix=par%out_bitpix)
      if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
@@ -119,29 +140,39 @@ contains
   endif
 
   !--- write direct data
-  if (par%use_tau_list) then
+  if (mochii_all_lines) then
+     call io_append_image(file,obs%direc_line,status,bitpix=par%out_bitpix)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
+     call io_put_keyword(file,'EXTNAME',trim(direct_name),'J(x,y,line) (intensity)',status)
+     call write_common_header(file,obs)
+  else if (par%use_tau_list) then
      !--- 3-D direct image: (x, y, tau)
      call io_append_image(file,obs%direc_t,status,bitpix=par%out_bitpix)
      if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
-     call io_put_keyword(file,'EXTNAME','Direct','J(x,y,tau) (intensity)',status)
+     call io_put_keyword(file,'EXTNAME',trim(direct_name),'J(x,y,tau) (intensity)',status)
      call write_tau_axis_keys(file, 3)
      call write_common_header(file,obs)
   else if (par%use_sed) then
      !--- 3-D wavelength-resolved direct image: (x, y, lambda)
      call io_append_image(file,obs%direc_sed,status,bitpix=par%out_bitpix)
      if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
-     call io_put_keyword(file,'EXTNAME','Direct','J(x,y,lambda) (intensity)',status)
+     call io_put_keyword(file,'EXTNAME',trim(direct_name),'J(x,y,lambda) (intensity)',status)
      call write_wave_axis_keys(file, 3)
      call write_common_header(file,obs)
   else
      call io_append_image(file,obs%direc,status,bitpix=par%out_bitpix)
      if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
-     call io_put_keyword(file,'EXTNAME','Direct','J(x,y) (intensity)',status)
+     call io_put_keyword(file,'EXTNAME',trim(direct_name),'J(x,y) (intensity)',status)
      call write_common_header(file,obs)
   endif
 
   if (par%save_direc0) then
-     if (par%use_sed) then
+     if (mochii_all_lines) then
+        call io_append_image(file,obs%direc0_line,status,bitpix=par%out_bitpix)
+        if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
+        call io_put_keyword(file,'EXTNAME','Direct0','J(x,y,line) (intensity)',status)
+        call write_common_header(file,obs)
+     else if (par%use_sed) then
         call io_append_image(file,obs%direc0_sed,status,bitpix=par%out_bitpix)
         if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
         call io_put_keyword(file,'EXTNAME','Direct0','J(x,y,lambda) (intensity)',status)
@@ -176,6 +207,13 @@ contains
      call io_append_image(file,sed_lum,status,bitpix=-64)
      if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
      call io_put_keyword(file,'EXTNAME','Source_lum','source luminosity fraction per bin',status)
+  endif
+
+  !--- all MoCHII lines: the line axis of the images (vacuum wavelengths)
+  if (mochii_all_lines) then
+     call io_append_image(file,line_wave,status,bitpix=-64)
+     if (status /= 0) error stop 'Cannot write output image '//trim(filename1)
+     call io_put_keyword(file,'EXTNAME','LineWavelength','vacuum wavelength [Angstrom]',status)
   endif
 
   !--- close output file

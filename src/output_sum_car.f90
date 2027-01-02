@@ -14,7 +14,10 @@ contains
   call MPI_ALLREDUCE(MPI_IN_PLACE, par%nscatt_tot,  1, MPI_DOUBLE_PRECISION, MPI_SUM, MPI_COMM_WORLD, ierr)
 
   do k=1,par%nobs
-     if (par%use_tau_list) then
+     if (mochii_all_lines) then
+        call reduce_mem(observer(k)%scatt_line)
+        call reduce_mem(observer(k)%direc_line)
+     else if (par%use_tau_list) then
         call reduce_mem(observer(k)%scatt_agt)
         call reduce_mem(observer(k)%direc_t)
      else if (par%use_ag_list) then
@@ -28,7 +31,9 @@ contains
         call reduce_mem(observer(k)%direc)
      endif
      if (par%save_direc0) then
-        if (par%use_sed) then
+        if (mochii_all_lines) then
+           call reduce_mem(observer(k)%direc0_line)
+        else if (par%use_sed) then
            call reduce_mem(observer(k)%direc0_sed)
         else
            call reduce_mem(observer(k)%direc0)
@@ -65,7 +70,10 @@ contains
   do k=1,par%nobs
      scale_factor=par%no_photons*observer(k)%steradian_pix*par%distance2cm**2/image_luminosity
 
-     if (par%use_tau_list) then
+     if (mochii_all_lines) then
+        observer(k)%scatt_line = observer(k)%scatt_line / scale_factor
+        observer(k)%direc_line = observer(k)%direc_line / scale_factor
+     else if (par%use_tau_list) then
         observer(k)%scatt_agt = observer(k)%scatt_agt / scale_factor
         observer(k)%direc_t   = observer(k)%direc_t   / scale_factor
      else if (par%use_ag_list) then
@@ -79,7 +87,9 @@ contains
         observer(k)%direc = observer(k)%direc / scale_factor
      endif
      if (par%save_direc0) then
-        if (par%use_sed) then
+        if (mochii_all_lines) then
+           observer(k)%direc0_line = observer(k)%direc0_line / scale_factor
+        else if (par%use_sed) then
            observer(k)%direc0_sed = observer(k)%direc0_sed / scale_factor
         else
            observer(k)%direc0 = observer(k)%direc0 / scale_factor
