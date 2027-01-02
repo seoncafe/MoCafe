@@ -960,10 +960,10 @@ Each directory's `run.sh` shows the typical invocation
 
 ## MoCHII line images
 
-Build MoCafe with HDF5 enabled. In `examples/mochii_line`, run
-`./run.sh /path/to/MoCHII_v1.00/examples/hei_metastable/hei_high_density_emis.h5`
+Build MoCafe with HDF5 enabled. In `examples/mochii_line`, run `./run.sh`
 and open [the executed Hβ notebook](examples/mochii_line/hbeta.ipynb).
-The script links the original emission file locally. The example uses the
+The directory holds the MoCHII emission file `hei_high_density_emis.h5`
+(MoCHII v1.00 `examples/hei_metastable`). The example uses the
 48³ Cartesian high-density nebula and the hydrogen recombination block at
 4862.7 Å. Its MoCHII solve is dust-free (`dust_density_law = 'none'`), and
 so is the image: MoCafe writes only the unattenuated image `Direct0`. The
@@ -996,8 +996,10 @@ section, albedo, asymmetry factor, and emission map. The keys
 `line_group_emin` (default 1) set the grouping. The log prints the groups
 before the transport, and the User Guide gives the criteria. The example
 `examples/mochii_all_lines/` images the 32 lines of a dusty MoCHII clump
-model (the MoCHII v1.20 example `clump_escape/fcov1_dust`) for three observers
-(along +z, +x, and the diagonal) and shows them in an executed notebook.
+model (the emission file `fcov1_dust_emis.h5` of the MoCHII v1.20 example
+`clump_escape/fcov1_dust`, supplied there) for three observers (along +z, +x,
+and the diagonal) and shows them in an executed notebook; `./run.sh` makes the
+images.
 
 A MoCHII model without dust (`ion_add_dust = .false.`, `dust_density_law =
 'none'`, or a zero dust abundance) scatters nothing. MoCafe then writes only
